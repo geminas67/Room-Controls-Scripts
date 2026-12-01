@@ -82,10 +82,10 @@ function debugMsg(str)
   if stateDebug then print(roomName .. " " .. str) end
 end
 
--- Text Controller pins are a single control at count 1 and an array above 1
+-- Text Controller pins are a single Control at count 1 and a Lua table above 1
 function asArray(ctrl)
   if not ctrl then return {} end
-  if ctrl[1] ~= nil then return ctrl end
+  if type(ctrl) == "table" and ctrl[1] ~= nil then return ctrl end
   return { ctrl }
 end
 
@@ -105,11 +105,9 @@ end
 function validateControls()
   local missing = {}
   for _, name in ipairs({
-    "roomName", "txtStatus", "compACPR", "compCallSync", "compDisplays", "compGains", "compSystemMute",  "compVideoBridge",
-    "btnSystemOnOff", "btnSystemOn", "btnSystemOff", "btnAudioPrivacy", "btnVideoPrivacy", "btnVolumeMute", "btnVolumeDn", "btnVolumeUp",
-    "ledSystemPower", "ledSystemWarming", "ledSystemCooling",
-    "ledMotionIn", "ledMotionTimeoutActive", "ledMotionGraceActive", "selDefaultConfigs", "txtMotionMode",
-    "typeGain", "knbVolumeFader", 
+    "roomName", "txtStatus","btnSystemOnOff", "btnSystemOn", "btnSystemOff",
+    "ledSystemPower", "ledSystemWarming", "ledSystemCooling", "btnAudioPrivacy",
+    "ledMotionIn", "ledMotionTimeoutActive", "ledMotionGraceActive", "txtMotionMode",
   }) do
     if not Controls[name] then table.insert(missing, name) end
   end
@@ -117,7 +115,6 @@ function validateControls()
   print("ERROR: Missing controls: " .. table.concat(missing, ", "))
   return false
 end
-
 -------------------[ Presets ]-------------------
 
 function buildPreset(roomType)
@@ -227,7 +224,7 @@ function getComponentNames()
     end
   end
   for _, list in pairs(names) do table.sort(list); table.insert(list, strClear) end
-  Controls['compCallSync'].Choices = names.callSync
+  if Controls['compCallSync'] then Controls['compCallSync'].Choices = names.callSync end
   if Controls['compSystemMute'] then Controls['compSystemMute'].Choices = names.systemMute end
   if Controls['compACPR'] then Controls['compACPR'].Choices = names.camACPR end
   forEach('compVideoBridge', function(ctl) ctl.Choices = names.videoBridge end)
@@ -368,7 +365,7 @@ function setVideoPrivacy(state, idx)
 end
 
 -- bridge privacy -> script video privacy button (one shared button covers all bridges)
-function getVideoBridgePrivacyState(idx)
+function getVideoBridgePrivacy(idx)
   if compVideoBridge[idx] == nil then return end
   local privacyState = compVideoBridge[idx]["toggle.privacy"].Boolean
   debugMsg("Video bridge [" .. idx .. "] privacy: " .. tostring(privacyState))
@@ -384,12 +381,12 @@ function setACPRLegend()
 end
 
 -- off.hook drives video privacy and camera tracking (cameras only move during calls)
-function getCallSyncHookState()
+function getCallSyncHook()
   if compCallSync == nil then return end
   local offHook = compCallSync["off.hook"].Boolean
   getCallSyncMute()
   setVideoPrivacy(not offHook)
-  for i in pairs(compVideoBridge) do getVideoBridgePrivacyState(i) end
+  for i in pairs(compVideoBridge) do getVideoBridgePrivacy(i) end
   if compCamACPR ~= nil then
     compCamACPR["TrackingBypass"].IsDisabled = not offHook
     compCamACPR["TrackingBypass"].Boolean = not offHook
@@ -407,17 +404,17 @@ end
 function setcompCallSync()
   compCallSync = setComp(Controls['compCallSync'], "Call Sync")
   if compCallSync ~= nil then
-    compCallSync["off.hook"].EventHandler = getCallSyncHookState
+    compCallSync["off.hook"].EventHandler = getCallSyncHook
     compCallSync["mute"].EventHandler = getCallSyncMute
-    getCallSyncHookState()
+    getCallSyncHook()
   end
 end
 
 function setcompVideoBridge(idx)
   compVideoBridge[idx] = setComp(asArray(Controls['compVideoBridge'])[idx], "Video Bridge [" .. idx .. "]")
   if compVideoBridge[idx] ~= nil then
-    compVideoBridge[idx]["toggle.privacy"].EventHandler = function() getVideoBridgePrivacyState(idx) end
-    getVideoBridgePrivacyState(idx)
+    compVideoBridge[idx]["toggle.privacy"].EventHandler = function() getVideoBridgePrivacy(idx) end
+    getVideoBridgePrivacy(idx)
   end
 end
 
@@ -443,7 +440,7 @@ function setcompCamACPR()
       debugMsg("ACPR Tracking Bypass: " .. tostring(compCamACPR["TrackingBypass"].Boolean))
       setACPRLegend()
     end
-    getCallSyncHookState()
+    getCallSyncHook()
   end
 end
 
@@ -604,7 +601,7 @@ forEach('compVideoBridge', function(ctl, i) ctl.EventHandler = function() setcom
 forEach('compGains',       function(ctl, i) ctl.EventHandler = function() setcompGain(i) end end)
 forEach('devDisplays',     function(ctl, i) ctl.EventHandler = function() setcompDisplay(i) end end)
 
--- manual video privacy override (off.hook also drives privacy in getCallSyncHookState)
+-- manual video privacy override (off.hook also drives privacy in getCallSyncHook)
 forEach('btnVideoPrivacy', function(ctl, i) ctl.EventHandler = function(c) setVideoPrivacy(c.Boolean, i) end end)
 
 -- per-gain fader, mute, and ramp buttons
