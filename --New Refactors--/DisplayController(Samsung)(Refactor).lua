@@ -2,13 +2,13 @@
   Samsung DisplayController - Q-SYS Control Script
   Author: Nikolas Smith, Q-SYS
   Date: 2026-07-30
-  Version: 2.0
+  Version: 2.2
   Firmware Req: 10.2.0
 
   Samsung displays plugin v1.5 — power management and input switching.
   Integrates with SystemAutomationController.
   Per-row On/Off booleans follow reported PowerStatus (setPowerRowState).
-
+  2.2: direct component access (no safeDisplayAccess wrapper)
 ]]--
 
 -------------------[ Configuration ]-------------------
@@ -24,7 +24,7 @@ displayControls = {
   powerStatus         = "PowerStatus",
   inputCurrent        = "Input",        -- read-only
   inputButtons        = "InputButtons", -- InputButtons1 Trigger; HDMI1 = 1
-  displayVolume0      = "Volume",
+  vol                 = "Volume",       -- integer level
 }
 
 inputButtonMap = {
@@ -38,8 +38,8 @@ inputButtonMap = {
 compDisplays = {}
 compInvalid = {}
 compRoomControls = nil
-pendingInputVerify = {}
-pendingVolumeMute = {}
+pendingInput = {}
+pendingVolume = {}
 
 -------------------[ Constants ]-------------------
 
@@ -48,6 +48,7 @@ strClear = "[Clear]"
 roomName = "[Samsung Display]"
 maxDisplays = 9
 defaultInput = "HDMI1"
+volLevel = 0   -- Samsung plugin Volume (integer) after power-on
 timerDelay = 5
 warmupTime = 7
 cooldownTime = 5
@@ -72,12 +73,19 @@ function debugMsg(str)
   print("[" .. roomName .. "] " .. str)
 end
 
-function normalizeArrays()
-  for _, name in ipairs({"devDisplay", "btnPowerOn", "btnPowerOff", "btnPowerToggle"}) do
-    local ctrl = Controls[name]
-    if ctrl and type(ctrl) == "table" and ctrl[1] == nil then
-      Controls[name] = { ctrl }
-    end
+function asArray(ctrl)
+  if not ctrl then return {} end
+  if type(ctrl) == "table" and ctrl[1] ~= nil then return ctrl end
+  return { ctrl }
+end
+
+function forEach(name, fn)
+  for i, ctl in ipairs(asArray(Controls[name])) do fn(ctl, i) end
+end
+
+function eachDisplay(idx, fn)
+  for i, display in pairs(compDisplays) do
+    if display and (idx == nil or idx == i) then fn(i, display) end
   end
 end
 
@@ -110,94 +118,78 @@ function getStatus()
   Controls.txtStatus.Value = 0
 end
 
-function setCompInvalid(componentType)
-  compInvalid[componentType] = true
-  getStatus()
-end
-
-function setCompValid(componentType)
-  compInvalid[componentType] = false
-  getStatus()
-end
-
 function setComp(ctl, componentType)
   if not ctl then
-    setCompInvalid(componentType)
+    compInvalid[componentType] = true
+    getStatus()
     return nil
   end
   local name = ctl.String
   if not name or name == "" or name == strClear then
     if name == strClear then ctl.String = "" end
     ctl.Color = "white"
-    setCompValid(componentType)
+    compInvalid[componentType] = false
+    getStatus()
     debugMsg("No " .. componentType .. " component selected")
     return nil
   end
   local comp = Component.New(name)
   local ctrlList = comp and Component.GetControls(comp)
-  if not ctrlList or #ctrlList < 1 then
+  local valid = ctrlList and #ctrlList > 0
+  ctl.Color = valid and "white" or "pink"
+  compInvalid[componentType] = not valid
+  getStatus()
+  if not valid then
     ctl.String = "[Invalid Component Selected]"
-    ctl.Color = "pink"
-    setCompInvalid(componentType)
     debugMsg("ERROR: Invalid component '" .. name .. "' for " .. componentType)
     return nil
   end
-  ctl.Color = "white"
-  setCompValid(componentType)
   debugMsg("Connected " .. componentType .. ": " .. name)
   return comp
 end
 
-function safeDisplayAccess(component, control, action, value)
-  local success, result = pcall(function()
-    if not component or not component[control] then return false end
-    if action == "trigger" then component[control]:Trigger(); return true end
-    if action == "get" then return component[control].Boolean end
-    if action == "getString" then return component[control].String end
-  end)
-  return success and result or false
-end
-
 -------------------[ Discovery ]-------------------
+
+function fillChoiceList(names)
+  table.sort(names)
+  table.insert(names, strClear)
+  return names
+end
 
 function getCompNames()
   debugMsg("Discovering components...")
-  local names = { DisplayNames = {}, RoomControlsNames = {} }
+  local displayNames, roomNames = {}, {}
 
   for _, comp in pairs(Component.GetComponents()) do
     if comp.Type == componentTypes.displays then
-      table.insert(names.DisplayNames, comp.Name)
+      table.insert(displayNames, comp.Name)
       debugMsg("  Found display: " .. comp.Name)
     elseif comp.Type == componentTypes.roomControls and comp.Name:match("^compRoomControls") then
-      table.insert(names.RoomControlsNames, comp.Name)
+      table.insert(roomNames, comp.Name)
     end
   end
 
-  for _, list in pairs(names) do
-    table.sort(list)
-    table.insert(list, strClear)
-  end
+  local sortedDisplays = fillChoiceList(displayNames)
+  forEach("devDisplay", function(ctl)
+    ctl.Choices = sortedDisplays
+  end)
+  debugMsg("Set choices for " .. #asArray(Controls.devDisplay) .. " display controls")
+  debugMsg("Discovery complete - " .. #displayNames .. " display components found")
 
-  if Controls.devDisplay then
-    for idx = 1, #Controls.devDisplay do
-      Controls.devDisplay[idx].Choices = names.DisplayNames
-    end
-    debugMsg("Set choices for " .. #Controls.devDisplay .. " display controls")
-    debugMsg("Discovery complete - " .. #names.DisplayNames .. " display components found")
-  end
   if Controls.compRoomControls then
-    Controls.compRoomControls.Choices = names.RoomControlsNames
+    Controls.compRoomControls.Choices = fillChoiceList(roomNames)
   end
 end
 
 -------------------[ Power ]-------------------
 
-function setDisplayOnInput(index, input)
+function setDisplayOnInput(index, input) -- display index -> input name (HDMI1, HDMI2, etc.)
   local display = compDisplays[index]
   local btn = inputButtonMap[input:gsub("USB%-C", "USB_C")]
   if not display or not btn then return end
-  safeDisplayAccess(display, displayControls.inputButtons .. btn, "trigger")
-  pendingInputVerify[index] = input
+  local inputBtn = display[displayControls.inputButtons .. btn]
+  if inputBtn then inputBtn:Trigger() end
+  pendingInput[index] = input
   timerPostPower[index]:Start(timerDelay)
 end
 
@@ -207,7 +199,7 @@ function getDisplayCount()
   return count
 end
 
-function updateTimerConfig()
+function updateTimerConfig() -- update the warmup and cooldown times based on the room controls component
   if not compRoomControls then
     debugMsg("No room controls component found - Using default timing values")
     return
@@ -220,79 +212,60 @@ function updateTimerConfig()
   debugMsg("Timer config - Warmup: " .. warmupTime .. "s, Cooldown: " .. cooldownTime .. "s")
 end
 
-function setPowerRowState(index, poweredOn)
-  if Controls.btnPowerOn and Controls.btnPowerOn[index] then
-    Controls.btnPowerOn[index].Boolean = poweredOn
-  end
-  if Controls.btnPowerOff and Controls.btnPowerOff[index] then
-    Controls.btnPowerOff[index].Boolean = not poweredOn
-  end
+function setPowerRowState(index, poweredOn) -- display index -> powered on state
+  local onRow = asArray(Controls.btnPowerOn)[index]
+  local offRow = asArray(Controls.btnPowerOff)[index]
+  if onRow then onRow.Boolean = poweredOn end
+  if offRow then offRow.Boolean = not poweredOn end
 end
 
-function powerAll(onState)
+function powerAll(onState) -- powered on state -> power all displays
   debugMsg("Powering all displays: " .. tostring(onState) .. " (Source: Power All)")
   local ctrl = onState and displayControls.powerOn or displayControls.powerOff
-  for idx, display in pairs(compDisplays) do
-    if display then
-      safeDisplayAccess(display, ctrl, "trigger")
-      if onState then setDisplayOnInput(idx, defaultInput) end
-    end
-  end
+  eachDisplay(nil, function(idx, display)
+    local pin = display[ctrl]
+    if pin then pin:Trigger() end
+    if onState then setDisplayOnInput(idx, defaultInput) end
+  end)
   powerState = onState
   if onState then lastInput = defaultInput end
 end
 
-function powerSingle(index, onState)
+function powerSingle(index, onState) -- display index -> powered on state
   debugMsg("Powering display " .. index .. " to: " .. tostring(onState) .. " (Source: Single Display)")
   local display = compDisplays[index]
   local ctrl = onState and displayControls.powerOn or displayControls.powerOff
   if display then
-    safeDisplayAccess(display, ctrl, "trigger")
+    local pin = display[ctrl]
+    if pin then pin:Trigger() end
     if onState then setDisplayOnInput(index, defaultInput) end
   end
 end
 
-function setInputAll(input)
-  debugMsg("Setting all displays to input: " .. input .. " (Source: Input All)")
-  for idx, display in pairs(compDisplays) do
-    if display then setDisplayOnInput(idx, input) end
-  end
-  lastInput = input
-end
-
-function enablePowerControls(enabled)
-  for _, name in ipairs({"btnPowerOn", "btnPowerOff", "btnPowerToggle", "btnPowerAll"}) do
-    local ctrl = Controls[name]
-    if ctrl then
-      if type(ctrl) == "table" and ctrl[1] then
-        for _, btn in ipairs(ctrl) do btn.IsDisabled = not enabled end
-      else
-        ctrl.IsDisabled = not enabled
-      end
+function setPowerControlsEnabled(scope, enabled) -- scope -> all or single display -> enabled state
+  if scope == "all" then
+    for _, pin in ipairs({"btnPowerOn", "btnPowerOff", "btnPowerToggle", "btnPowerAll"}) do
+      forEach(pin, function(ctl) ctl.IsDisabled = not enabled end)
+    end
+  else
+    for _, pin in ipairs({"btnPowerOn", "btnPowerOff", "btnPowerToggle"}) do
+      local row = asArray(Controls[pin])[scope]
+      if row then row.IsDisabled = not enabled end
     end
   end
 end
 
-function enablePowerControlIndex(index, enabled)
-  for _, name in ipairs({"btnPowerOn", "btnPowerOff", "btnPowerToggle"}) do
-    local ctrl = Controls[name]
-    if ctrl and ctrl[index] then ctrl[index].IsDisabled = not enabled end
-  end
-end
-
-function getPowerFB()
+function getPowerFB() -- get the power feedback for all displays
   local allOn, count = true, 0
-  for idx, display in pairs(compDisplays) do
-    if display then
-      count = count + 1
-      local status = safeDisplayAccess(display, displayControls.powerStatus, "get")
-      setPowerRowState(idx, status)
-      if Controls.btnPowerToggle and Controls.btnPowerToggle[idx] then
-        Controls.btnPowerToggle[idx].Boolean = status
-      end
-      if not status then allOn = false end
-    end
-  end
+  eachDisplay(nil, function(idx, display)
+    count = count + 1
+    local powerStatus = display[displayControls.powerStatus]
+    local status = powerStatus and powerStatus.Boolean or false
+    setPowerRowState(idx, status)
+    local toggle = asArray(Controls.btnPowerToggle)[idx]
+    if toggle then toggle.Boolean = status end
+    if not status then allOn = false end
+  end)
   if count > 0 then
     if Controls.ledDisplayPower then Controls.ledDisplayPower.Boolean = allOn end
     powerState = allOn
@@ -300,58 +273,52 @@ function getPowerFB()
   end
 end
 
-function setPowerWaitLegend(index, poweringOn)
+function setPowerWaitLegend(index, poweringOn) -- display index -> powering on state -> set the wait legend
   local target = poweringOn and Controls.btnPowerOff or Controls.btnPowerOn
-  if target and target[index] then target[index].Legend = "Please\nwait" end
+  local row = asArray(target)[index]
+  if row then row.Legend = "Please\nwait" end
 end
 
-function resetButtonLegends(index)
+function resetButtonLegends(index) -- display index -> reset the button legends
   debugMsg("Resetting button legends for [ Display " .. index .. "]")
-  if Controls.btnPowerOn and Controls.btnPowerOn[index] then
-    Controls.btnPowerOn[index].Legend = "On"
+  local onRow = asArray(Controls.btnPowerOn)[index]
+  local offRow = asArray(Controls.btnPowerOff)[index]
+  if onRow then onRow.Legend = "On" end
+  if offRow then offRow.Legend = "Off" end
+end
+
+function beginPowerTransition(scope, on) -- scope -> all or single display -> powering on state
+  local allScope = (scope == "all")
+  debugMsg("Powering " .. (on and "on" or "off") .. " " .. (allScope and "all displays" or ("display " .. scope))
+    .. " (Source: " .. (allScope and "Power All Button" or (on and "Power On Button" or "Power Off Button")) .. ")")
+  if on and not allScope then pendingVolume[scope] = true end
+  if allScope then powerAll(on) else powerSingle(scope, on) end
+  setPowerControlsEnabled(allScope and "all" or scope, false)
+  if not allScope then setPowerWaitLegend(scope, on) end
+  if on then
+    isWarming = true
+    if Controls.ledDisplayWarming then Controls.ledDisplayWarming.Boolean = true end
+    timerWarmup:Start(warmupTime)
+  else
+    isCooling = true
+    if Controls.ledDisplayCooling then Controls.ledDisplayCooling.Boolean = true end
+    timerCooldown:Start(cooldownTime)
   end
-  if Controls.btnPowerOff and Controls.btnPowerOff[index] then
-    Controls.btnPowerOff[index].Legend = "Off"
+end
+
+function endPowerTransition(phase) -- phase -> warmup or cooldown -> end the power transition
+  debugMsg((phase == "warmup" and "Warmup" or "Cooldown") .. " period ended (Source: Timer)")
+  setPowerControlsEnabled("all", true)
+  forEach("devDisplay", function(_, idx) resetButtonLegends(idx) end)
+  if phase == "warmup" then
+    isWarming = false
+    if Controls.ledDisplayWarming then Controls.ledDisplayWarming.Boolean = false end
+    timerWarmup:Stop()
+  else
+    isCooling = false
+    if Controls.ledDisplayCooling then Controls.ledDisplayCooling.Boolean = false end
+    timerCooldown:Stop()
   end
-end
-
-function powerOnDisplay(index)
-  debugMsg("Powering on display " .. index .. " (Source: Power On Button)")
-  pendingVolumeMute[index] = true
-  powerSingle(index, true)
-  enablePowerControlIndex(index, false)
-  setPowerWaitLegend(index, true)
-  isWarming = true
-  if Controls.ledDisplayWarming then Controls.ledDisplayWarming.Boolean = true end
-  timerWarmup:Start(warmupTime)
-end
-
-function powerOffDisplay(index)
-  debugMsg("Powering off display " .. index .. " (Source: Power Off Button)")
-  powerSingle(index, false)
-  enablePowerControlIndex(index, false)
-  setPowerWaitLegend(index, false)
-  isCooling = true
-  if Controls.ledDisplayCooling then Controls.ledDisplayCooling.Boolean = true end
-  timerCooldown:Start(cooldownTime)
-end
-
-function powerOnAll()
-  debugMsg("Powering on all displays (Source: Power All Button)")
-  powerAll(true)
-  enablePowerControls(false)
-  isWarming = true
-  if Controls.ledDisplayWarming then Controls.ledDisplayWarming.Boolean = true end
-  timerWarmup:Start(warmupTime)
-end
-
-function powerOffAll()
-  debugMsg("Powering off all displays (Source: Power All Button)")
-  powerAll(false)
-  enablePowerControls(false)
-  isCooling = true
-  if Controls.ledDisplayCooling then Controls.ledDisplayCooling.Boolean = true end
-  timerCooldown:Start(cooldownTime)
 end
 
 -------------------[ Components ]-------------------
@@ -366,8 +333,9 @@ function setupDisplayEvents(index)
 end
 
 function setcompDisplay(index)
-  if not Controls.devDisplay or not Controls.devDisplay[index] then return end
-  compDisplays[index] = setComp(Controls.devDisplay[index], "Display [" .. index .. "]")
+  local selector = asArray(Controls.devDisplay)[index]
+  if not selector then return end
+  compDisplays[index] = setComp(selector, "Display [" .. index .. "]")
   if compDisplays[index] then
     debugMsg("Successfully set up display component " .. index)
     setupDisplayEvents(index)
@@ -392,56 +360,33 @@ end
 
 -------------------[ Event Handlers ]-------------------
 
-timerWarmup.EventHandler = function()
-  debugMsg("Warmup period ended (Source: Timer)")
-  enablePowerControls(true)
-  if Controls.devDisplay then
-    for idx = 1, #Controls.devDisplay do
-      enablePowerControlIndex(idx, true)
-      resetButtonLegends(idx)
-    end
-  end
-  isWarming = false
-  if Controls.ledDisplayWarming then Controls.ledDisplayWarming.Boolean = false end
-  timerWarmup:Stop()
-end
-
-timerCooldown.EventHandler = function()
-  debugMsg("Cooldown period ended (Source: Timer)")
-  enablePowerControls(true)
-  if Controls.devDisplay then
-    for idx = 1, #Controls.devDisplay do
-      enablePowerControlIndex(idx, true)
-      resetButtonLegends(idx)
-    end
-  end
-  isCooling = false
-  if Controls.ledDisplayCooling then Controls.ledDisplayCooling.Boolean = false end
-  timerCooldown:Stop()
-end
+timerWarmup.EventHandler = function() endPowerTransition("warmup") end
+timerCooldown.EventHandler = function() endPowerTransition("cooldown") end
 
 for idx = 1, maxDisplays do
   timerPostPower[idx].EventHandler = function()
     local display = compDisplays[idx]
-    local input = pendingInputVerify[idx]
-    pendingInputVerify[idx] = nil
+    local input = pendingInput[idx]
+    pendingInput[idx] = nil
     if display and input then
       local btn = inputButtonMap[input:gsub("USB%-C", "USB_C")]
       local expected = input == "USB_C" and "USB-C" or input == "S_Video" and "S-Video" or input:gsub("(%a+)(%d+)", "%1 %2")
-      if btn and safeDisplayAccess(display, displayControls.inputCurrent, "getString") ~= expected then
-        safeDisplayAccess(display, displayControls.inputButtons .. btn, "trigger")
+      local inputRead = display[displayControls.inputCurrent]
+      local current = inputRead and inputRead.String or ""
+      if btn and current ~= expected then
+        local retryBtn = display[displayControls.inputButtons .. btn]
+        if retryBtn then retryBtn:Trigger() end
       end
     end
-    if display and pendingVolumeMute[idx] then
-      pendingVolumeMute[idx] = nil
-      debugMsg("Muting volume for display " .. idx .. " (Source: Timer)")
-      safeDisplayAccess(display, displayControls.displayVolume0, "trigger")
+    if display and pendingVolume[idx] then
+      pendingVolume[idx] = nil
+      debugMsg("Setting volume to " .. volLevel .. " for display " .. idx .. " (Source: Timer)")
+      local vol = display[displayControls.vol]
+      if vol then vol.Value = volLevel end
     end
     timerPostPower[idx]:Stop()
   end
 end
-
-normalizeArrays()
 
 if Controls.compRoomControls then
   Controls.compRoomControls.EventHandler = setcompRoomControls
@@ -449,41 +394,24 @@ end
 
 if Controls.btnPowerAll then
   Controls.btnPowerAll.EventHandler = function(ctl)
-    if ctl.Boolean then powerOnAll() else powerOffAll() end
+    if ctl.Boolean then beginPowerTransition("all", true) else beginPowerTransition("all", false) end
   end
 end
 
-if Controls.btnPowerOn then
-  for i, btn in ipairs(Controls.btnPowerOn) do
-    btn.EventHandler = function()
-      powerOnDisplay(i)
-    end
+forEach("btnPowerOn", function(ctl, i)
+  ctl.EventHandler = function() beginPowerTransition(i, true) end
+end)
+forEach("btnPowerOff", function(ctl, i)
+  ctl.EventHandler = function() beginPowerTransition(i, false) end
+end)
+forEach("btnPowerToggle", function(ctl, i)
+  ctl.EventHandler = function(c)
+    if c.Boolean then beginPowerTransition(i, true) else beginPowerTransition(i, false) end
   end
-end
-
-if Controls.btnPowerOff then
-  for i, btn in ipairs(Controls.btnPowerOff) do
-    btn.EventHandler = function()
-      powerOffDisplay(i)
-    end
-  end
-end
-
-if Controls.btnPowerToggle then
-  for i, btn in ipairs(Controls.btnPowerToggle) do
-    btn.EventHandler = function(ctl)
-      if ctl.Boolean then powerOnDisplay(i) else powerOffDisplay(i) end
-    end
-  end
-end
-
-if Controls.devDisplay then
-  for i, ctl in ipairs(Controls.devDisplay) do
-    ctl.EventHandler = function()
-      setcompDisplay(i)
-    end
-  end
-end
+end)
+forEach("devDisplay", function(ctl, i)
+  ctl.EventHandler = function() setcompDisplay(i) end
+end)
 
 -------------------[ Always Run ]-------------------
 
@@ -503,11 +431,7 @@ function funcInit()
 
   getCompNames()
   setcompRoomControls()
-  if Controls.devDisplay then
-    for idx = 1, #Controls.devDisplay do
-      setcompDisplay(idx)
-    end
-  end
+  forEach("devDisplay", function(_, idx) setcompDisplay(idx) end) -- "_" == only need index, control is ignored
   getPowerFB()
 
   debugMsg("=== Initialization Complete ===")

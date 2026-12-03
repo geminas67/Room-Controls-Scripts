@@ -758,14 +758,3 @@ else
         control.txtStatus.Value = 2
     end
 end
-
--------------------[ Public API ]-------------------
-mySystemController = {
-    setVolume = setVolume,
-    setMute = setMute,
-    getGainCount = getGainCount,
-    publishNotification = publishNotification,
-    setFireAlarm = setFireAlarm,
-    powerOn = powerOn,
-    powerOff = powerOff,
-}

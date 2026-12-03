@@ -20,12 +20,12 @@ config = {
     callSync = {"callSyncRmA", "callSyncRmB"},
     roomControls = {"compRoomControlsRmA", "compRoomControlsRmB"},
     uciNames = {"uciRoomB", "uciRoomA"},
-    matrixAudioMixer = {
+    matrixAudioMixer = { -- cross-room feed mutes; all ON when divided, OFF when combined
       "input.2.output.4.mute", "input.3.output.3.mute",
       "input.4.output.2.mute", "input.4.output.6.mute",
       "input.5.output.1.mute", "input.5.output.5.mute"
     },
-    nv32UCIs = { "uciControllerRmB", "uciControllerRmA"}
+    nv32UCIs = { "uciControllerRmB", "uciControllerRmA"} -- [1]=default/B-led, [2]=A UCI when Room B is master
   },
 
   features = { disableACPRRouting = false },
@@ -100,7 +100,7 @@ component = {
 
 stateDebug = true
 strRoomLabel = "Two Room Divisible Space"
-syncInProgress = false
+syncInProgress = false -- suppresses onRoomPowerChange while we pulse btnSystemOnOff on peer rooms
 config.roomLabels = {RoomA = "Room A", RoomB = "Room B"}
 
 roomModeLabels = {"Rooms Separated", "Combined - Room A PC", "Combined - Room B PC"} -- match design-time legends
@@ -137,13 +137,13 @@ function getRoomIndex(roomName)
 end
 
 function getRoomStateFromIndex(index)
-  local states = {"Divided", "RoomA_Combined", "RoomB_Combined"}
+  local states = {"Divided", "RoomA_Combined", "RoomB_Combined"} -- btnRoomMode[1..3] interlock
   return states[index] or "Unknown"
 end
 
 function getRoomState()
   if not Controls.btnRoomMode then return "Divided" end
-  for i = 1, #Controls.btnRoomMode do
+  for i = 1, #Controls.btnRoomMode do -- first pressed mode button wins
     if Controls.btnRoomMode[i] and Controls.btnRoomMode[i].Boolean then
       return getRoomStateFromIndex(i)
     end
@@ -151,53 +151,53 @@ function getRoomState()
   return "Divided"
 end
 
-function isRoomsDivided()
+function isRoomsDivided() -- true when wall is open
   return getRoomState() == "Divided"
 end
 
-function getRoomControlComponent(roomName)
+function getRoomControlComponent(roomName) -- returns component block for room name
   local idx = getRoomIndex(roomName)
   return idx and component.roomControls[idx]
 end
 
-function getRoomControlBoolean(roomName, controlName)
+function getRoomControlBoolean(roomName, controlName) -- returns boolean value of control for room name
   local comp = getRoomControlComponent(roomName)
   return comp and comp[controlName] and comp[controlName].Boolean or false
 end
 
-function isRoomPoweredOn(roomName)
+function isRoomPoweredOn(roomName) -- true when room is powered on
   return getRoomControlBoolean(roomName, "ledSystemPower")
 end
 
-function isRoomCooling(roomName)
+function isRoomCooling(roomName) -- true when room is cooling
   return getRoomControlBoolean(roomName, "ledSystemCooling")
 end
 
-function checkAnyRoomState(checkFunc)
+function checkAnyRoomState(checkFunc) -- true if any room matches checkFunc
   for _, room in ipairs(config.rooms) do
     if checkFunc(room) then return true end
   end
   return false
 end
 
-function getPriorityRoom()
+function getPriorityRoom() -- returns room name of priority room, determined by UCI nav or wall mode label
   if isRoomsDivided() then return nil end
-  if component.uciController then
+  if component.uciController then -- live PC/Laptop pick on combined UCI overrides wall mode label
     for _, btn in ipairs(config.uciButtons) do
       local button = component.uciController[btn.name]
       if button and button.Boolean then return btn.room end
     end
   end
-  local roomState = getRoomState()
+  local roomState = getRoomState() -- fallback: wall mode index 2/3 before UCI nav is used
   return (roomState == "RoomA_Combined" and "RoomA") or (roomState == "RoomB_Combined" and "RoomB") or nil
 end
 
-function getPriorityRoomIndex()
+function getPriorityRoomIndex() -- returns index of priority room, determined by getPriorityRoom
   local priorityRoom = getPriorityRoom()
   return priorityRoom and getRoomIndex(priorityRoom)
 end
 
-function canChangeWallState()
+function canChangeWallState() -- safety: no combine/separate while either automation reports power on
   for _, room in ipairs(config.rooms) do
     if isRoomPoweredOn(room) then
       debugMsg("Wall change blocked - " .. room .. " is powered on (Source: Room Combiner)")
@@ -207,7 +207,7 @@ function canChangeWallState()
   return true
 end
 
-function interlockBtnRoomMode(activeIndex)
+function interlockBtnRoomMode(activeIndex) -- only one of three wall mode buttons may be true
   if not Controls.btnRoomMode then return end
   for i = 1, #Controls.btnRoomMode do
     if i ~= activeIndex and Controls.btnRoomMode[i] and Controls.btnRoomMode[i].Boolean then
@@ -220,7 +220,7 @@ end
 function updateWallState()
   if not component.roomCombiner then return end
   local roomState = getRoomState()
-  local wallShouldBeOpen = (roomState ~= "Divided")
+  local wallShouldBeOpen = (roomState ~= "Divided") -- drives physical combiner wall output
   local wallControl = component.roomCombiner["wall.1.open"]
   if wallControl then
     wallControl.Boolean = wallShouldBeOpen
@@ -228,7 +228,7 @@ function updateWallState()
   else debugMsg("ERROR: Wall control not found") end
 end
 
-function getRoomModeLegend(idx, onRooms, coolingRooms)
+function getRoomModeLegend(idx, onRooms, coolingRooms) -- returns legend text for wall mode button based on room state
   local roomState = getRoomState()
   if getRoomStateFromIndex(idx) == roomState and roomState == "Divided" then return "" end
   local reason
@@ -242,7 +242,7 @@ function getRoomModeLegend(idx, onRooms, coolingRooms)
   return roomModeLabels[idx] .. "\n" .. reason
 end
 
-function updateBtnRoomModeDisabled()
+function updateBtnRoomModeDisabled() -- lock wall mode buttons while any room is on or cooling
   if not Controls.btnRoomMode then return end
   local onRooms, coolingRooms, states = {}, {}, {}
   for _, room in ipairs(config.rooms) do
@@ -264,11 +264,11 @@ end
 
 -------------------[ Routing ]-------------------
 
-function applyRouting(rule)
+function applyRouting(rule) -- applies routing rule to all rooms, handling divided/combined logic
   local enabled = type(rule.enabled) == "function" and rule.enabled() or rule.enabled
   if not enabled then debugMsg(rule.getName .. " disabled"); return end
-  local priorityIdx = getPriorityRoomIndex()
-  local ruleControls = rule.targetControl and
+  local priorityIdx = getPriorityRoomIndex() -- 1=RoomA, 2=RoomB; nil if divided
+  local ruleControls = rule.targetControl and -- normalize single-control rules to same shape as multiControl
     {{ name = rule.targetControl, divided = rule.divided, combined = rule.combined }} or
     rule.controls
   local success, errors = 0, {}
@@ -277,7 +277,7 @@ function applyRouting(rule)
     local comp = component[rule.componentKey][i]
     for _, ctrl in ipairs(ruleControls) do
       if comp and comp[ctrl.name] then
-        local value = isRoomsDivided() and ctrl.divided(i) or ctrl.combined(priorityIdx)
+        local value = isRoomsDivided() and ctrl.divided(i) or ctrl.combined(priorityIdx) -- per-room name vs shared priority
         if value and value ~= "" then
           comp[ctrl.name].String = value
           success = success + 1
@@ -289,14 +289,14 @@ function applyRouting(rule)
   printOperationResult(rule.getName, success, total, errors)
 end
 
-function syncPowerToRooms(roomsToSync, powerState, source)
+function syncPowerToRooms(roomsToSync, powerState, source) -- syncs power state to rooms, suppressing onRoomPowerChange while we pulse btnSystemOnOff
   syncInProgress = true
   local synced, errors = 0, {}
   local stateStr = powerState and "ON" or "OFF"
   for _, roomName in ipairs(roomsToSync) do
     local comp = getRoomControlComponent(roomName)
     if comp and comp["ledSystemPower"] and comp["btnSystemOnOff"] then
-      if comp["ledSystemPower"].Boolean ~= powerState then
+      if comp["ledSystemPower"].Boolean ~= powerState then -- trigger room automation via its on/off button
         comp["btnSystemOnOff"].Boolean = powerState
         synced = synced + 1
         debugMsg("SYNCED: " .. roomName .. " -> " .. stateStr .. " (Source: " .. source .. ")")
@@ -307,11 +307,11 @@ function syncPowerToRooms(roomsToSync, powerState, source)
   syncInProgress = false
 end
 
-function applyGainRouting()
-  if not isRoomsDivided() then
+function applyGainRouting() -- applies gain routing to all rooms, handling divided/combined logic
+  if not isRoomsDivided() then -- combined: mute loser PGM, keep priority room feed
     local priorityIdx = getPriorityRoomIndex()
     if priorityIdx then
-      local nonPriorityIdx = 3 - priorityIdx
+      local nonPriorityIdx = 3 - priorityIdx -- two-room arithmetic: 1<->2
       local nonPriorityGain = component.gainComponents[nonPriorityIdx]
       local priorityGain = component.gainComponents[priorityIdx]
       if nonPriorityGain and nonPriorityGain["mute"] then
@@ -327,9 +327,9 @@ function applyGainRouting()
   applyRouting(config.routingRules.simple.gain)
 end
 
-function applyMatrixMixerMutes()
+function applyMatrixMixerMutes() -- applies matrix mixer mutes to all rooms, handling divided/combined logic
   if not component.matrixMixer then debugMsg("WARNING: Matrix mixer not found"); return end
-  local muteState = isRoomsDivided()
+  local muteState = isRoomsDivided() -- true blocks cross-room matrix paths when wall is closed
   local success, errors = 0, {}
   for _, muteName in ipairs(config.component.matrixAudioMixer) do
     local mute = component.matrixMixer[muteName]
@@ -342,10 +342,10 @@ function applyMatrixMixerMutes()
   printOperationResult("Matrix mixer mutes", success, #config.component.matrixAudioMixer, errors)
 end
 
-function applyUCIStatusRouting()
+function applyUCIStatusRouting() -- applies UCI status routing to all rooms, handling divided/combined logic
   if not component.uciStatus then debugMsg("WARNING: UCI status not found"); return end
-  local uciValue = isRoomsDivided() and config.component.uciNames[1] or
-    (isRoomPoweredOn("RoomB") and config.component.uciNames[2] or config.component.uciNames[1])
+  local uciValue = isRoomsDivided() and config.component.uciNames[1] or -- each room's status UCI when split
+    (isRoomPoweredOn("RoomB") and config.component.uciNames[2] or config.component.uciNames[1]) -- combined: follow B if B is on, else A
   local currentUCI = component.uciStatus["current.uci"]
   if currentUCI then
     currentUCI.String = uciValue
@@ -353,12 +353,12 @@ function applyUCIStatusRouting()
   else debugMsg("ERROR: UCI status control not found") end
 end
 
-function applyACPRComponentRouting()
+function applyACPRRouting()
   if config.features.disableACPRRouting then debugMsg("ACPR component routing disabled"); return end
   local isDivided = isRoomsDivided()
   local priorityIdx = getPriorityRoomIndex()
   local success, errors = 0, {}
-  local bypassSettings = isDivided and {{idx = 3, desc = "Combined"}} or {{idx = 1, desc = "1"}, {idx = 2, desc = "2"}}
+  local bypassSettings = isDivided and {{idx = 3, desc = "Combined"}} or {{idx = 1, desc = "1"}, {idx = 2, desc = "2"}} -- divided: only combined ACPR; combined: per-room units
   for _, setting in ipairs(bypassSettings) do
     local acprComp = component.acprComponents[setting.idx]
     if acprComp and acprComp["TrackingBypass"] then
@@ -367,10 +367,10 @@ function applyACPRComponentRouting()
       debugMsg("ACPR[" .. setting.desc .. "] -> TrackingBypass: true (Source: Room Combiner)")
     else table.insert(errors, "ACPR[" .. setting.desc .. "]: TrackingBypass not found") end
   end
-  if not isDivided and priorityIdx then
+  if not isDivided and priorityIdx then -- steer shared combined ACPR camera bus to priority room output
     local acprComp3 = component.acprComponents[3]
     if acprComp3 and acprComp3["CameraRouterOutput"] then
-      local outputValue = config.component.acprOutputs[priorityIdx or 2]
+      local outputValue = config.component.acprOutputs[priorityIdx or 2] -- "01"/"02" map
       acprComp3["CameraRouterOutput"].String = outputValue
       success = success + 1
       debugMsg("ACPR[Combined] -> CameraRouterOutput: " .. outputValue .. " (Source: Room Combiner)")
@@ -384,7 +384,7 @@ function applyCamRouterRouting()
   local isDivided = isRoomsDivided()
   local priorityIdx = getPriorityRoomIndex()
   local success, errors = 0, {}
-  local routes = {
+  local routes = { -- combined[priorityIdx]: index 1=RoomA path, 3=RoomB path on this design
     {control = "select.1", divided = 1, combined = {1, 3}},
     {control = "select.2", divided = 3, combined = {1, 3}}
   }
@@ -400,19 +400,19 @@ function applyCamRouterRouting()
   printOperationResult("Cam router routing", success, #routes, errors)
 end
 
-function applyPriorityDependentRouting()
+function applyPriorityDependentRouting() -- subset of applyRoomMode when only priority room changes (UCI nav)
   debugMsg("Re-applying priority-dependent routing (Source: UCI Button)")
   applyGainRouting()
   applyRouting(config.routingRules.multiControl.mxaControls)
-  applyACPRComponentRouting()
+  applyACPRRouting()
   applyCamRouterRouting()
 end
 
-function applyNV32UCIController()
+function applyNV32UCIController() -- tells NV32-H decoder which room UCI layer to show (mirrors applyUCIStatusRouting)
   if not component.nv32Controls then debugMsg("WARNING: NV32 controls not found"); return end
-  local uciName = isRoomsDivided() and  config.component.nv32UCIs[1] or
-  (isRoomPoweredOn("RoomB") and config.component.nv32UCIs[2] or config.component.nv32UCIs[1])
-  local nv32UCI = component.nv32Controls["compUCIController"]
+  local uciName = isRoomsDivided() and config.component.nv32UCIs[1] or -- default room B controller page when split
+    (isRoomPoweredOn("RoomB") and config.component.nv32UCIs[2] or config.component.nv32UCIs[1]) -- combined: B-led if B on, else A
+  local nv32UCI = component.nv32Controls["compUCIController"] -- string names compUCI ref on NV32 Controls block
   if nv32UCI then
     nv32UCI.String = uciName
     debugMsg("NV32 UCI controller: " .. uciName .. " (Source: Room Combiner)")
@@ -492,10 +492,10 @@ function discoverComponents()
     {pattern = config.patterns.camRouter, key = "camRouter", single = true},
     {pattern = config.patterns.nv32Controls, key = "nv32Controls", single = true},
   }
-  local function matchesPattern(name, map)
+  local function matchesPattern(name, map) -- exact: strip ^ $ anchors; else Lua pattern match
     return map.exact and name == map.pattern:gsub("^%^", ""):gsub("%$$", "") or name:match(map.pattern)
   end
-  local function getIndexFromName(name, hasCombined)
+  local function getIndexFromName(name, hasCombined) -- suffix rules: RmA=1, RmB=2, Combined=3 for ACPR set
     return name:match("A$") and 1 or name:match("B$") and 2 or (hasCombined and name:match("Combined$") and 3)
   end
   local foundCount = 0
@@ -591,7 +591,7 @@ function onRoomCoolingChange(roomName)
 end
 
 function onRoomPowerChange(roomName)
-  if syncInProgress then
+  if syncInProgress then -- avoid feedback loop from syncPowerToRooms
     debugMsg("Sync in progress - ignoring power change for " .. roomName)
     return
   end
@@ -600,7 +600,7 @@ function onRoomPowerChange(roomName)
   if isRoomsDivided() then debugMsg(roomName .. " is divided - no sync needed"); return end
   local newPowerState = isRoomPoweredOn(roomName)
   debugMsg(roomName .. " power: " .. (newPowerState and "ON" or "OFF"))
-  if not newPowerState and not checkAnyRoomState(isRoomPoweredOn) then
+  if not newPowerState and not checkAnyRoomState(isRoomPoweredOn) then -- last room off in combined mode reopens wall
     debugMsg("All rooms OFF - auto-separating (Source: Room Controls)")
     syncPowerToRooms(config.rooms, false, "Auto-Separation")
     setRoomStateIndex(1)
@@ -621,7 +621,7 @@ function onRoomPowerChange(roomName)
 end
 
 function uciSelectionChange()
-  if isRoomsDivided() then return end
+  if isRoomsDivided() then return end -- PC/Laptop buttons only affect routing when combined
   if not checkAnyRoomState(isRoomPoweredOn) then
     debugMsg("UCI button changed but system OFF - routing will apply on power on (Source: UCI Button)")
     return
@@ -668,11 +668,5 @@ function funcInit()
   debugMsg("=== Initialization Complete ===")
   debugMsg("Ready for operation")
 end
-
-DivisibleSpaceController = {
-  applyRoomMode = applyRoomMode,
-  applyPriorityDependentRouting = applyPriorityDependentRouting,
-  checkStatus = checkStatus
-}
 
 funcInit()

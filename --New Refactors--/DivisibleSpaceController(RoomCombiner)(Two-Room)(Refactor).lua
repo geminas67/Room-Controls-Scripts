@@ -400,7 +400,8 @@ function applyPriorityDependentRouting()
   applyCamRouterRouting()
 end
 
-function applyRoomState()
+function applyRoomState(opts)
+  opts = opts or {}
   debugMsg("=== Applying Room State Configuration ===")
   local roomState = getRoomState()
   debugMsg("Current state: " .. roomState)
@@ -420,11 +421,13 @@ function applyRoomState()
     applyUCIStatusRouting()
     applyACPRComponentRouting()
     applyCamRouterRouting()
-    if roomState ~= "Separated" then
+    if roomState ~= "Separated" and not opts.skipPowerSync then
       if checkAnyRoomState(isRoomPoweredOn) then
         debugMsg("Syncing power (ON) to all rooms (Source: Room Combiner)")
         syncPowerToRooms(config.rooms, true, "Room Combiner")
       else debugMsg("All rooms OFF - no power sync needed") end
+    elseif opts.skipPowerSync then
+      debugMsg("Skipping power sync (Source: Room Combiner init)")
     end
     debugMsg("=== Room State Configuration Complete ===")
   end)
@@ -624,7 +627,7 @@ function funcInit()
   cacheGainComponents()
   bindRoomControlHandlers()
   bindUciButtonHandlers()
-  applyRoomState()
+  applyRoomState({ skipPowerSync = true })
   updateBtnRoomStateDisabled()
   checkStatus()
   debugMsg("=== Initialization Complete ===")

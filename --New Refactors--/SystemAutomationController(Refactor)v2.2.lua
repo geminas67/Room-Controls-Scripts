@@ -21,12 +21,12 @@ componentTypes = {
 -- room presets: every preset starts from presetBase, then applies its overrides
 presetNames = { "Conference Room", "Huddle Room", "Default", "Custom Room", "User Defined" }
 presetBase = {
-  debugging = true, warmupTime = 10, cooldownTime = 5, motionTimeout = 300, gracePeriod = 30,
+  debug = true, warmupTime = 10, cooldownTime = 5, motionTimeout = 300, gracePeriod = 30,
   defaultProgramVolume = 0.7, defaultMicVolume = 0.5, defaultGainVolume = 0.7,
 }
 presetOverrides = {
   ["Conference Room"] = { warmupTime = 15, cooldownTime = 10, motionTimeout = 600, gracePeriod = 60 },
-  ["Huddle Room"]     = { debugging = false, warmupTime = 5, cooldownTime = 3, defaultProgramVolume = 0.6 },
+  ["Huddle Room"]     = { debug = false, warmupTime = 5, cooldownTime = 3, defaultProgramVolume = 0.6 },
 }
 
 gainTypeAssignment = {
@@ -39,7 +39,7 @@ gainTypeAssignment = {
 btnMuteShell = "button-square-red-big-icon"
 gainTypeIcon = { Mic = "iconmicoutline", Program = "iconvolumemuteoutline", Gain = "iconvolumemuteoutline" }
 
-MotionChoices = { "Motion On/Off", "Motion Off", "Motion Disabled" }
+motionChoices = { "Motion On/Off", "Motion Off", "Motion Disabled" }
 
 -- User Defined value controls -> config keys
 configValueMaps = {
@@ -70,11 +70,7 @@ roomName = "[Unknown]"
 config = {}         -- active preset; the single source of truth for timings and volumes
 defaultConfigs = {}
 
-timerMotion   = Timer.New()
-timerGrace    = Timer.New()
-timerWarmup   = Timer.New()
-timerCooldown = Timer.New()
-
+timerMotion, timerGrace, timerWarmup, timerCooldown  = Timer.New(), Timer.New(), Timer.New(), Timer.New()
 -------------------[ Functions ]-------------------
 -------------------[ Setup ]-------------------
 
@@ -82,27 +78,23 @@ function debugMsg(str)
   if stateDebug then print(roomName .. " " .. str) end
 end
 
--- Text Controller pins are a single Control at count 1 and a Lua table above 1
-function asArray(ctrl)
+function asArray(ctrl) -- Text Controller pins are a single Control at count 1 and a Lua table above 1
   if not ctrl then return {} end
   if type(ctrl) == "table" and ctrl[1] ~= nil then return ctrl end
   return { ctrl }
 end
 
--- run fn(ctl, i) for every control under one pin name
-function forEach(name, fn)
+function forEach(name, fn) -- Text Controller pins are a single Control at count 1 and a Lua table above 1
   for i, ctl in ipairs(asArray(Controls[name])) do fn(ctl, i) end
 end
 
--- run fn(i, comp) on one bound component (idx) or all of them (idx = nil)
-function eachComp(list, idx, fn)
+function eachComp(list, idx, fn) -- Text Controller pins are a single Control at count 1 and a Lua table above 1
   for i, comp in pairs(list) do
     if comp ~= nil and (idx == nil or idx == i) then fn(i, comp) end
   end
 end
 
--- Required Text Controller pins; optional pins (notification, ACPR, presets, config values) guarded at use sites
-function validateControls()
+function validateControls() -- Required Text Controller pins; optional pins (notification, ACPR, presets, config values) guarded at use sites
   local missing = {}
   for _, name in ipairs({
     "roomName", "txtStatus","btnSystemOnOff", "btnSystemOn", "btnSystemOff",
@@ -117,7 +109,7 @@ function validateControls()
 end
 -------------------[ Presets ]-------------------
 
-function buildPreset(roomType)
+function buildPreset(roomType) -- seed from the value controls the operator set
   local preset = {}
   for key, val in pairs(presetBase) do preset[key] = val end
   for key, val in pairs(presetOverrides[roomType] or {}) do preset[key] = val end
@@ -129,13 +121,12 @@ function buildPreset(roomType)
   return preset
 end
 
-function applyActiveConfig(roomType)
+function applyActiveConfig(roomType) -- the single source of truth for timings and volumes
   config = defaultConfigs[roomType] or defaultConfigs["Default"]
-  stateDebug = config.debugging ~= false
+  stateDebug = config.debug ~= false
 end
 
--- show the active preset on the value controls; only User Defined is editable
-function updateConfigValueControls(roomType)
+function updateConfigValueControls(roomType) -- update the value controls to the active config
   for _, map in ipairs(configValueMaps) do
     if Controls[map.control] then
       Controls[map.control].Value = defaultConfigs[roomType][map.config]
@@ -144,7 +135,7 @@ function updateConfigValueControls(roomType)
   end
 end
 
-function initConfigPresets()
+function initConfigPresets() -- initialize the default configs
   for _, name in ipairs(presetNames) do defaultConfigs[name] = buildPreset(name) end
   applyActiveConfig(Controls['selDefaultConfigs'] and Controls['selDefaultConfigs'].String or "Default")
 end
@@ -163,8 +154,7 @@ function getStatus()
   Controls['txtStatus'].Value = 0
 end
 
--- bind the component named in a selector; returns nil when cleared or invalid
-function setComp(ctl, componentType)
+function setComp(ctl, componentType) -- bind the component named in a selector; returns nil when cleared or invalid
   local name = ctl.String
   if name == "" or name == strClear then
     ctl.String = ""
@@ -192,16 +182,16 @@ end
 
 -------------------[ Notifications ]-------------------
 
-function publishNotification()
+function publishNotification() -- publish the system state to the notification control
   if not Controls['txtNotificationID'] or Controls['txtNotificationID'].String == "" then return end
-  local vbBtns = asArray(Controls['btnVideoPrivacy'])
+  local btnVBs = asArray(Controls['btnVideoPrivacy'])
   local systemState = {
     RoomName      = roomName,
     PowerState    = Controls['ledSystemPower'].Boolean,
     SystemWarming = Controls['ledSystemWarming'].Boolean,
     SystemCooling = Controls['ledSystemCooling'].Boolean,
     AudioPrivacy  = Controls['btnAudioPrivacy'].Boolean,
-    VideoPrivacy  = vbBtns[1] ~= nil and vbBtns[1].Boolean or false,
+    VideoPrivacy  = btnVBs[1] ~= nil and btnVBs[1].Boolean or false,
     ACPRState     = compCamACPR ~= nil and compCamACPR["TrackingBypass"].Boolean or false,
     Timestamp     = os.time(),
     GainControls  = {},
@@ -214,8 +204,7 @@ end
 
 -------------------[ Discovery ]-------------------
 
--- fill every component selector with matching names from the design
-function getComponentNames()
+function getComponentNames() -- fill every component selector with matching names from the design
   local names = {}
   for key in pairs(componentTypes) do names[key] = {} end
   for _, comp in pairs(Component.GetComponents()) do
@@ -236,20 +225,19 @@ end
 
 -------------------[ Gain types & visuals ]-------------------
 
-function getGainType(idx)
+function getGainType(idx) -- gain block -> script typeGain selector
   local types = asArray(Controls['typeGain'])
   if types[idx] then return types[idx].String end
   return idx == 1 and "Program" or "Mic"
 end
 
-function getDefaultVolumeForType(gainType)
+function getDefaultVolumeForType(gainType) -- gain type -> default volume %
   if gainType == "Program" then return config.defaultProgramVolume end
   if gainType == "Gain" then return config.defaultGainVolume end
   return config.defaultMicVolume
 end
 
--- gain 1 is always Program; the rest follow the room preset map
-function setGainTypeAssignments(roomType)
+function setGainTypeAssignments(roomType) -- gain 1 is always Program; the rest follow the room preset map
   roomType = roomType or (Controls['selDefaultConfigs'] and Controls['selDefaultConfigs'].String) or "Default"
   local assign = gainTypeAssignment[roomType] or gainTypeAssignment["Default"]
   forEach('typeGain', function(ctl, i)
@@ -260,8 +248,7 @@ function setGainTypeAssignments(roomType)
   end)
 end
 
--- CSS meter + type icon on the script fader/mute pair
-function updateVolumeVisuals(idx)
+function updateVolumeVisuals(idx) -- update the CSS meter + type icon on the script fader/mute pair
   local fader = asArray(Controls['knbVolumeFader'])[idx]
   local mute = asArray(Controls['btnVolumeMute'])[idx]
   if not fader or not mute then return end
@@ -280,7 +267,7 @@ end
 -------------------[ Volume ]-------------------
 -- gainIndex = nil means all gains
 
-function applyVolumeDefaults()
+function applyVolumeDefaults() -- apply the default volume % to each gain type
   debugMsg("Applying volume defaults from typeGain")
   eachComp(compGains, nil, function(i, gain)
     local gainType = getGainType(i)
@@ -306,8 +293,7 @@ function setMute(muteState, gainIndex)
   publishNotification()
 end
 
--- ramp while held; any ramp unmutes
-function setVolumeUpDown(direction, pressed, gainIndex)
+function setVolumeUpDown(direction, pressed, gainIndex) -- ramp while held; any ramp unmutes
   local action = direction == "up" and "stepper.increase" or "stepper.decrease"
   eachComp(compGains, gainIndex, function(i, gain)
     gain[action].Boolean = pressed
@@ -317,8 +303,7 @@ function setVolumeUpDown(direction, pressed, gainIndex)
   publishNotification()
 end
 
--- gain block -> script fader
-function getVolumeLvl(idx)
+function getVolumeLvl(idx) -- gain block -> script fader
   local fader = asArray(Controls['knbVolumeFader'])[idx]
   if compGains[idx] == nil or not fader then return end
   fader.Position = compGains[idx]["gain"].Position
@@ -326,8 +311,7 @@ function getVolumeLvl(idx)
   publishNotification()
 end
 
--- gain block -> script mute button
-function getVolumeMute(idx)
+function getVolumeMute(idx) -- gain block -> script mute button
   local mute = asArray(Controls['btnVolumeMute'])[idx]
   if compGains[idx] == nil or not mute then return end
   local muteState = compGains[idx]["mute"].Boolean
@@ -339,8 +323,7 @@ end
 
 -------------------[ Call sync & privacy ]-------------------
 
--- call sync mute -> script audio privacy button
-function getCallSyncMute()
+function getCallSyncMute() -- call sync mute -> script audio privacy button
   if compCallSync == nil then return end
   local muteState = compCallSync["mute"].Boolean
   debugMsg("Call Sync mute: " .. tostring(muteState))
@@ -348,8 +331,7 @@ function getCallSyncMute()
   if Controls['btnAudioPrivacy'].Boolean ~= muteState then Controls['btnAudioPrivacy'].Boolean = muteState end
 end
 
--- script/power logic -> call sync mute; button always shows intent
-function setCallSyncMute(state)
+function setCallSyncMute(state) -- script/power logic -> call sync mute; button always shows intent
   if compCallSync ~= nil then
     debugMsg("Setting Call Sync mute: " .. tostring(state))
     compCallSync["mute"].Boolean = state
@@ -358,14 +340,12 @@ function setCallSyncMute(state)
   publishNotification()
 end
 
--- idx = nil means all bridges
-function setVideoPrivacy(state, idx)
+function setVideoPrivacy(state, idx) -- idx = nil means all bridges; set all bridges to the same state
   eachComp(compVideoBridge, idx, function(_, bridge) bridge["toggle.privacy"].Boolean = state end)
   publishNotification()
 end
 
--- bridge privacy -> script video privacy button (one shared button covers all bridges)
-function getVideoBridgePrivacy(idx)
+function getVideoBridgePrivacy(idx) -- bridge privacy -> script video privacy button (one shared button covers all bridges)
   if compVideoBridge[idx] == nil then return end
   local privacyState = compVideoBridge[idx]["toggle.privacy"].Boolean
   debugMsg("Video bridge [" .. idx .. "] privacy: " .. tostring(privacyState))
@@ -375,13 +355,12 @@ function getVideoBridgePrivacy(idx)
   if btn and btn.Boolean ~= privacyState then btn.Boolean = privacyState end
 end
 
-function setACPRLegend()
+function setACPRLegend() -- update the ACPR legend to the current state
   local bypass = compCamACPR["TrackingBypass"]
   bypass.Legend = bypass.IsDisabled and "Disabled" or (bypass.Boolean and "Off" or "Auto")
 end
 
--- off.hook drives video privacy and camera tracking (cameras only move during calls)
-function getCallSyncHook()
+function getCallSyncHook() -- off.hook drives video privacy and camera tracking (cameras only move during calls)
   if compCallSync == nil then return end
   local offHook = compCallSync["off.hook"].Boolean
   getCallSyncMute()
@@ -506,8 +485,7 @@ end
 
 -------------------[ Motion ]-------------------
 
--- motion present: cancel the off timer and maybe power on; motion gone: start the off timer
-function getMotion()
+function getMotion() -- motion present: cancel the off timer and maybe power on; motion gone: start the off timer
   local mode = Controls['txtMotionMode'].String
   debugMsg("[Motion] check")
   if Controls['ledMotionIn'].Boolean then
@@ -526,8 +504,7 @@ end
 
 -------------------[ Fire alarm ]-------------------
 
--- alarm: mute and blank; clear: restore only if the system is on
-function setFireAlarm(alarmState)
+function setFireAlarm(alarmState) -- alarm: mute and blank; clear: restore only if the system is on
   if alarmState or Controls['ledSystemPower'].Boolean then
     setCompSystemMute(alarmState)
     powerDisplays(not alarmState)
@@ -536,23 +513,20 @@ end
 
 -------------------[ Event Handlers ]-------------------
 
-timerMotion.EventHandler = function()
-  -- trigger system off after motion timeout
+timerMotion.EventHandler = function() -- trigger system off after motion timeout
   debugMsg("[Motion] Timeout")
   Controls['ledMotionTimeoutActive'].Boolean = false
   timerMotion:Stop()
   powerOff("Motion timeout")
 end
 
-timerGrace.EventHandler = function()
-  -- allow system to power on from motion after grace period ends
+timerGrace.EventHandler = function() -- allow system to power on from motion after grace period ends
   debugMsg("Grace period ended")
   Controls['ledMotionGraceActive'].Boolean = false
   timerGrace:Stop()
 end
 
-timerWarmup.EventHandler = function()
-  -- re-enable power buttons after warmup period ends
+timerWarmup.EventHandler = function()   -- re-enable power buttons after warmup period ends
   debugMsg("Warmup complete")
   Controls['ledSystemWarming'].Boolean = false
   setEnableDisablePowerControls(true)
@@ -560,8 +534,7 @@ timerWarmup.EventHandler = function()
   publishNotification()
 end
 
-timerCooldown.EventHandler = function()
-  -- re-enable power buttons after cooldown period ends
+timerCooldown.EventHandler = function() -- re-enable power buttons after cooldown period ends
   debugMsg("Cooldown complete")
   Controls['ledSystemCooling'].Boolean = false
   setEnableDisablePowerControls(true)
@@ -572,9 +545,7 @@ end
 -- power toggle / on / off buttons
 Controls['btnSystemOnOff'].EventHandler = function(ctl) if ctl.Boolean then powerOn() else powerOff() end end
 Controls['btnSystemOn'].EventHandler = function() powerOn() end
-
-Controls['btnSystemOff'].EventHandler = function()
-  -- manual off starts a grace period so motion can't immediately turn the room back on
+Controls['btnSystemOff'].EventHandler = function() -- manual off starts a grace period so motion can't immediately turn the room back on; user intent is clear
   powerOff()
   Controls['ledMotionGraceActive'].Boolean = true
   timerGrace:Start(config.gracePeriod)
@@ -583,35 +554,33 @@ end
 -- audio privacy button -> call sync mute
 Controls['btnAudioPrivacy'].EventHandler = function(ctl) setCallSyncMute(ctl.Boolean) end
 
--- room name used in debug prints and notifications
-Controls['roomName'].EventHandler = function(ctl)
+Controls['roomName'].EventHandler = function(ctl) -- room name used in debug prints and notifications
   roomName = "[" .. ctl.String .. "]"
   debugMsg("Room name: " .. roomName)
   publishNotification()
 end
 
--- occupancy sensor input (idle if nothing drives it)
+-- occupancy sensor input (idle if nothing drives it); motion present: cancel the off timer and maybe power on; motion gone: start the off timer
 Controls['ledMotionIn'].EventHandler = getMotion
 
--- component selectors
-Controls['compCallSync'].EventHandler = setcompCallSync
+-- component selectors; bind the component named in a selector; returns nil when cleared or invalid
+Controls['compCallSync'].EventHandler = setcompCallSync -- bind the call sync component
 if Controls['compSystemMute'] then Controls['compSystemMute'].EventHandler = setcompSystemMute end
-if Controls['compACPR'] then Controls['compACPR'].EventHandler = setcompCamACPR end
-forEach('compVideoBridge', function(ctl, i) ctl.EventHandler = function() setcompVideoBridge(i) end end)
-forEach('compGains',       function(ctl, i) ctl.EventHandler = function() setcompGain(i) end end)
-forEach('devDisplays',     function(ctl, i) ctl.EventHandler = function() setcompDisplay(i) end end)
+if Controls['compACPR'] then Controls['compACPR'].EventHandler = setcompCamACPR end -- bind the ACPR component
+forEach('compVideoBridge', function(ctl, i) ctl.EventHandler = function() setcompVideoBridge(i) end end) -- bind the video bridge components
+forEach('compGains',       function(ctl, i) ctl.EventHandler = function() setcompGain(i) end end) -- bind the gains component
+forEach('devDisplays',     function(ctl, i) ctl.EventHandler = function() setcompDisplay(i) end end) -- bind the displays component
 
 -- manual video privacy override (off.hook also drives privacy in getCallSyncHook)
-forEach('btnVideoPrivacy', function(ctl, i) ctl.EventHandler = function(c) setVideoPrivacy(c.Boolean, i) end end)
+forEach('btnVideoPrivacy', function(ctl, i) ctl.EventHandler = function(c) setVideoPrivacy(c.Boolean, i) end end) -- bind the video privacy buttons
 
 -- per-gain fader, mute, and ramp buttons
-forEach('knbVolumeFader', function(ctl, i) ctl.EventHandler = function(c) setVolume(c.Position, i) end end)
-forEach('btnVolumeMute',  function(ctl, i) ctl.EventHandler = function(c) setMute(c.Boolean, i) end end)
-forEach('btnVolumeUp',    function(ctl, i) ctl.EventHandler = function(c) setVolumeUpDown("up", c.Boolean, i) end end)
-forEach('btnVolumeDn',    function(ctl, i) ctl.EventHandler = function(c) setVolumeUpDown("down", c.Boolean, i) end end)
+forEach('knbVolumeFader', function(ctl, i) ctl.EventHandler = function(c) setVolume(c.Position, i) end end) -- bind the volume faders
+forEach('btnVolumeMute',  function(ctl, i) ctl.EventHandler = function(c) setMute(c.Boolean, i) end end) -- bind the volume mute buttons
+forEach('btnVolumeUp',    function(ctl, i) ctl.EventHandler = function(c) setVolumeUpDown("up", c.Boolean, i) end end) -- bind the volume up buttons
+forEach('btnVolumeDn',    function(ctl, i) ctl.EventHandler = function(c) setVolumeUpDown("down", c.Boolean, i) end end) -- bind the volume down buttons
 
--- gain type change -> jump to that type's default level (gain 1 is fixed as Program)
-forEach('typeGain', function(ctl, i)
+forEach('typeGain', function(ctl, i) -- gain type change -> jump to that type's default level (gain 1 is fixed as Program)
   if i == 1 then return end
   ctl.EventHandler = function(c)
     if compGains[i] ~= nil then
@@ -654,20 +623,23 @@ function funcInit()
     return
   end
 
-  initConfigPresets()
+  if Controls['selDefaultConfigs'] then
+    Controls['selDefaultConfigs'].Choices = presetNames
+    if Controls['selDefaultConfigs'].String == "" then Controls['selDefaultConfigs'].String = "Default" end
+  end
+  initConfigPresets()  -- Fills defaultConfigs for every name in presetNames via buildPreset()
+  
   roomName = "[" .. Controls['roomName'].String .. "]"
   debugMsg("Init started; debug=" .. tostring(stateDebug))
 
   setEnableDisablePowerControls(true)
   getComponentNames()
 
-  Controls['txtMotionMode'].Choices = MotionChoices
+  Controls['txtMotionMode'].Choices = motionChoices
   forEach('typeGain', function(ctl) ctl.Choices = { "Mic", "Gain" } end)
 
   if Controls['selDefaultConfigs'] then
-    Controls['selDefaultConfigs'].Choices = presetNames
-    if Controls['selDefaultConfigs'].String == "" then Controls['selDefaultConfigs'].String = "Default" end
-    updateConfigValueControls(Controls['selDefaultConfigs'].String)
+    updateConfigValueControls(Controls['selDefaultConfigs'].String) --syncs value controls after presets are built
   end
 
   setGainTypeAssignments()

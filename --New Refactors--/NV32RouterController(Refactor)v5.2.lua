@@ -5,7 +5,7 @@
     Firmware Req: 10.0.0
 
     NV32 HDMI routing, room controls (power / fire alarm), UCI nav via uciController component.
-    Durham: btnNav07 routes HDMI1→Output1 and HDMI2→Output2; power-on and init route HDMI1 to all active outputs.
+    Durham: btnNav07 routes HDMI1→Output1 and HDMI2→Output2; power-on and init sync source buttons from NV32 (no forced route).
     5.2: each decision stated once (button feedback, pin binding, power/fire inputs, output lookup)
     Source buttons show NV32-reported routes only (no optimistic feedback).
 ]]--
@@ -28,18 +28,17 @@ enableOutput2 = true
 input = {
     Graphic1 = 1, Graphic2 = 2, Graphic3 = 3,
     HDMI1 = 4, HDMI2 = 5, HDMI3 = 6,
-    Mediacast1 = 7,
+    AV1 = 7, AV2 = 8, AV3 = 9,
 }
 
 output = { Out01 = 1, Out02 = 2 }
 
 -- source button order on each output row (button i routes uciInputs[i])
-uciInputs = { input.HDMI1, input.HDMI2, input.HDMI3, input.Mediacast1, input.Graphic1 }
+uciInputs = { input.AV1, input.AV2, input.AV3, input.Graphic1, input.Graphic2 }
 
--- what the room-controls script drives
-powerOnInput   = input.HDMI1        -- system power on, init, and fire-alarm restore fallback
-powerOffInput  = input.Mediacast1   -- system power off
-fireAlarmInput = input.Graphic1     -- fire alarm active
+-- what the room-controls script drives (power on / init read NV32 only; no inputPowerOn)
+inputPowerOff  = input.AV3      -- system power off
+inputFireAlarm = input.Graphic1 -- fire alarm active
 
 -- indexed by output number; disabled outputs are skipped everywhere
 outputConfigs = {
@@ -51,14 +50,19 @@ outputConfigs = {
 uciNavRoute = {
     btnNav07 = {
         { input = uciInputs[1], output = output.Out01 },
-        { input = uciInputs[2], output = output.Out02 },
+        { input = uciInputs[1], output = output.Out02 },
     },
     btnNav08 = {
+        { input = uciInputs[2], output = output.Out01 },
+        { input = uciInputs[2], output = output.Out02 },
+    },
+    btnNav09 = {
         { input = uciInputs[3], output = output.Out01 },
         { input = uciInputs[3], output = output.Out02 },
     },
-    btnNav09 = {
-        { input = uciInputs[4], output = output.Out01 },
+    btnNav10 = {
+        { input = uciInputs[3], output = output.Out01 },
+        { input = uciInputs[3], output = output.Out02 },
     },
 }
 
@@ -193,6 +197,10 @@ function syncButtons(outputNum)
     end
 end
 
+function syncAllOutputs()
+    forEachOutput(function(outputNum) syncButtons(outputNum) end)
+end
+
 function setRoute(inputNum, outputNum, source)
     local outCtl = getOutputControl(outputNum)
     if not outCtl then
@@ -220,7 +228,7 @@ function setcompNV32()
     bindPins(compNV32, nv32Handlers, false) -- release the previous NV32
     compNV32 = setComp(Controls.devNV32, "NV32")
     bindPins(compNV32, nv32Handlers, true)
-    for _, handler in pairs(nv32Handlers) do handler() end -- read the NV32's current routes on bind
+    syncAllOutputs() -- read the NV32's current routes on bind
 end
 
 -------------------[ Room Controls ]-------------------
@@ -235,26 +243,35 @@ end
 
 function restorePreFireAlarmRoutes()
     forEachOutput(function(outputNum)
-        setRoute(preFireAlarmRoutes[outputNum] or powerOnInput, outputNum, "Room Controls: Fire Alarm Clear")
+        local saved = preFireAlarmRoutes[outputNum]
+        if saved then
+            setRoute(saved, outputNum, "Room Controls: Fire Alarm Clear")
+        else
+            syncButtons(outputNum)
+        end
     end)
 end
 
 -- room-controls pins this script listens to (either may be missing on a given automation script)
 roomControlHandlers = {
     ledSystemPower = function(ctl)
-        -- power on -> powerOnInput, power off -> powerOffInput, on every enabled output
+        -- power on -> sync from NV32; power off -> inputPowerOff on every enabled output
         debugMsg("System power " .. (ctl.Boolean and "ON" or "OFF"))
-        setRouteAllOutputs(ctl.Boolean and powerOnInput or powerOffInput, "Room Controls: System Power")
+        if ctl.Boolean then
+            syncAllOutputs()
+        else
+            setRouteAllOutputs(inputPowerOff, "Room Controls: System Power")
+        end
     end,
     ledFireAlarm = function(ctl)
-        -- alarm -> save routes and show fireAlarmInput; clear -> restore saved routes only if the system is on
+        -- alarm -> save routes and show inputFireAlarm; clear -> restore saved routes only if the system is on
         if ctl.Boolean == fireAlarmActive then return end
         fireAlarmActive = ctl.Boolean
         local power = compRmCtls["ledSystemPower"]
         if fireAlarmActive then
             debugMsg("Fire alarm ACTIVE")
             storePreFireAlarmRoutes()
-            setRouteAllOutputs(fireAlarmInput, "Room Controls: Fire Alarm")
+            setRouteAllOutputs(inputFireAlarm, "Room Controls: Fire Alarm")
         else
             debugMsg("Fire alarm CLEAR")
             if power and power.Boolean then restorePreFireAlarmRoutes() end
@@ -309,7 +326,6 @@ function funcInit()
     setcompNV32()
     setcompRmCtls()
     setcompUCICtls()
-    if compNV32 then setRouteAllOutputs(powerOnInput, "Init") end
     debugMsg("=== Initialization Complete ===")
 end
 

@@ -1,12 +1,12 @@
 --[[
   UCI Controller (DivisibleSpace) - Q-SYS Control Script
   Author: Nikolas Smith, Q-SYS
-  Version: 5.1 | Date: 2026-10-24
+  Version: 5.2 | Date: 2026-11-16
   Firmware Req: 10.4 (GetLayerVisibility per layer in applyDesired)
 
   Divisible-space UCI. buildDesired → applyDesired; event-driven power progress from room controls.
 
-  Popup copy in Lua: helpCopy (title/heading/body per help key), discTextHDMI, discTextUSB, legendStart.
+  Popup copy in Lua: helpCopy (title/heading/body per help key), sourceLabel + discText (HDMI/USB), legendStart.
   Help: one btnHelpOpen (I02-HelpBtn) + one btnHelpClose (I02-Help); copy chosen by the active page's help key
   (layerConfig keySource or keyHelp). I02-Help (txtHelpTitle, txtHelpHeading, txtHelpBody),
   I03-HDMIDisc (txtHDMIDisc), I04-USBDisc (txtUSBDisc).
@@ -16,7 +16,7 @@
 
 componentNames = {
     divisibleSpace     = "compDivisibleSpaceControls",
-    roomControlsPrefix = "compRoomControls", -- fallback when Uci.Variables.compRoomControls is blank: prefix .. page name (no spaces)
+    roomControlsPrefix = "compRoomControls", -- fallback when Uci.Variables['compRoomControls'] is blank: prefix .. page name (no spaces)
 }
 
 kLayer = {
@@ -44,8 +44,6 @@ layerNav = {
     kLayer.Routing, kLayer.Dialer, kLayer.StreamMusic, kLayer.RoomCombining,
 }
 
--- Applies only to configSource entries with conf: defer conference (and HID/USB-disc path) until USB is up.
-configSkip = { skip = { [kLayer.LaptopA] = true, [kLayer.LaptopB] = true, [kLayer.WirelessA] = true, [kLayer.WirelessB] = true } }
 configACPR = { disableACPRShow = false }
 
 layerACPR       = { combined = "J06-ACPRActiveCombine", divided = "J07-ACPRActiveDivide" }
@@ -67,25 +65,25 @@ layersToHide = {
     "P01-PCA", "P02-PCB",
     "W01-WirelessA","W02-WirelessB","R10-Routing","S10-StreamMusic","V05-Dialer",
 }
-
+confHelpBody = "Auto Camera Preset Recall (ACPR) is enabled by default when a call is active, keeping the cameras positioned automatically.\n\nDisable it using the ACPR toggle to manually pan, tilt, zoom, or save new presets.\n\n\nUse the Directional Pad and the Zoom ( + ) and Zoom ( - ) buttons to adjust the camera image.\n\nPress a Preset button to have the camera move to a preset location (Recall).\n\nPress and Hold a Preset button to (Save) a new location to the selected preset button"
 -- Keyed by layerConfig keySource / keyHelp. Pages without a key show no help button.
 helpCopy = {
     LaptopA     = { 
         title = "Help Laptop Conferencing", 
         heading = "Please make sure the following devices are selected in the Laptop A's conference settings:\n\nCamera: Laptop A USB\nSpeaker: Laptop A USB\nMicrophone: Laptop A USB",
-        body = "Auto Camera Preset Recall (ACPR) is enabled by default when a call is active, keeping the cameras positioned automatically.\n\nDisable it using the ACPR toggle to manually pan, tilt, zoom, or save new presets.\n\nUse the Directional Pad and the Zoom ( + ) and Zoom ( - ) buttons to adjust the camera image.\n\nPress a Preset button to have the camera move to a preset location (Recall).\n\nPress and Hold a Preset button to (Save) a new location to the selected preset button" },
+        body = confHelpBody },
     LaptopB     = { 
         title = "Help Laptop Conferencing", 
         heading = "Please make sure the following devices are selected in the Laptop B's conference settings:\n\nCamera: Laptop B USB\nSpeaker: Laptop B USB\nMicrophone: Laptop B USB",
-        body = "Auto Camera Preset Recall (ACPR) is enabled by default when a call is active, keeping the cameras positioned automatically.\n\nDisable it using the ACPR toggle to manually pan, tilt, zoom, or save new presets.\n\nUse the Directional Pad and the Zoom ( + ) and Zoom ( - ) buttons to adjust the camera image.\n\nPress a Preset button to have the camera move to a preset location (Recall).\n\nPress and Hold a Preset button to (Save) a new location to the selected preset button" },
+        body = confHelpBody },
     PCA         = { 
         title = "Help PC Conferencing", 
         heading = "Please make sure the following devices are selected in the PC's conference settings:\n\nCamera: PC A USB\nSpeaker: PC A USB\nMicrophone: PC A USB",
-        body = "Auto Camera Preset Recall (ACPR) is enabled by default when a call is active, keeping the cameras positioned automatically.\n\nDisable it using the ACPR toggle to manually pan, tilt, zoom, or save new presets.\n\nUse the Directional Pad and the Zoom ( + ) and Zoom ( - ) buttons to adjust the camera image.\n\nPress a Preset button to have the camera move to a preset location (Recall).\n\nPress and Hold a Preset button to (Save) a new location to the selected preset button" },
+        body = confHelpBody },
     PCB         = { 
         title = "Help PC Conferencing", 
         heading = "Please make sure the following devices are selected in the PC B's conference settings:\n\nCamera: PC B USB\nSpeaker: PC B USB\nMicrophone: PC B USB",
-        body = "Auto Camera Preset Recall (ACPR) is enabled by default when a call is active, keeping the cameras positioned automatically.\n\nDisable it using the ACPR toggle to manually pan, tilt, zoom, or save new presets.\n\nUse the Directional Pad and the Zoom ( + ) and Zoom ( - ) buttons to adjust the camera image.\n\nPress a Preset button to have the camera move to a preset location (Recall).\n\nPress and Hold a Preset button to (Save) a new location to the selected preset button" },
+        body = confHelpBody },
     WirelessA    = { 
         title = "Help Wireless", 
         heading = "Wireless A",     
@@ -104,33 +102,25 @@ helpCopy = {
         body = "" },
 }
 
-discTextHDMI = {
-    LaptopA = "Please connect the HDMI cable to Laptop A to present to the display",
-    LaptopB = "Please connect the HDMI cable to Laptop B to present to the display",
-    PCA     = "Please connect the HDMI cable to PC A to present to the display",
-    PCB     = "Please connect the HDMI cable to PC B to present to the display",
-    WirelessA = "Please connect the HDMI cable to the Wireless A device to present to the display",
-    WirelessB = "Please connect the HDMI cable to the Wireless B device to present to the display",
+-- Disconnect popup copy: sourceLabel[key] is inserted into discText.hdmi / discText.usb
+sourceLabel = {
+    LaptopA = "Laptop A", LaptopB = "Laptop B", PCA = "PC A", PCB = "PC B",
+    WirelessA = "the Wireless A device", WirelessB = "the Wireless B device",
 }
-
-discTextUSB = {
-    LaptopA   = "Please connect the USB cable to Laptop A to use the room camera, microphone, and speaker",
-    LaptopB   = "Please connect the USB cable to Laptop B to use the room camera, microphone, and speaker",
-    PCA       = "Please connect the USB cable to PC A to use the room camera, microphone, and speaker",
-    PCB       = "Please connect the USB cable to PC B to use the room camera, microphone, and speaker",
-    WirelessA = "Please connect the USB cable to the Wireless A device to use the room camera, microphone, and speaker",
-    WirelessB = "Please connect the USB cable to the Wireless B device to use the room camera, microphone, and speaker",
+discText = {
+    hdmi = "Please connect the HDMI cable to %s to present to the display",
+    usb  = "Please connect the USB cable to %s to use the room camera, microphone, and speaker",
 }
-
 -- keyHDMI and keyUSB drive validateControls() so control names don't drift
+-- confNeedsUSB = true: conference layer (and its camera/ACPR) waits for USB; PCs show conference on HDMI alone
 configSource = {
     LaptopA = {
-        layer = kLayer.LaptopA, keyHDMI = "ledHDMILaptopA", keyUSB = "ledUSBLaptopA",
-        base = "L01-LaptopA", conf = "J21-ConferenceLaptopA", camera = "J11-CamSelectLaptopA",
+        layer = kLayer.LaptopA, keyHDMI = "ledHDMILaptopA", base = "L01-LaptopA",
+        -- keyUSB = "ledUSBLaptopA", conf = "J21-ConferenceLaptopA", camera = "J11-CamSelectLaptopA", confNeedsUSB = true,
     },
     LaptopB = {
-        layer = kLayer.LaptopB, keyHDMI = "ledHDMILaptopB", keyUSB = "ledUSBLaptopB",
-        base = "L02-LaptopB", conf = "J22-ConferenceLaptopB", camera = "J12-CamSelectLaptopB",
+        layer = kLayer.LaptopB, keyHDMI = "ledHDMILaptopB", base = "L02-LaptopB",
+        -- keyUSB = "ledUSBLaptopB", conf = "J22-ConferenceLaptopB", camera = "J12-CamSelectLaptopB", confNeedsUSB = true,
     },
     PCA = {
         layer = kLayer.PCA, keyHDMI = "ledHDMIPCA", keyUSB = "ledUSBPCA",
@@ -144,11 +134,11 @@ configSource = {
     },
     -- WirelessA = {
     --     layer = kLayer.WirelessA, keyHDMI = "ledHDMIWirelessA", keyUSB = "ledUSBWirelessA",
-    --     base = "W01-WirelessA", conf = "J25-ConferenceWirelessA", camera = "J15-CamSelectWirelessA",
+    --     base = "W01-WirelessA", conf = "J25-ConferenceWirelessA", camera = "J15-CamSelectWirelessA", confNeedsUSB = true,
     -- },
     -- WirelessB = {
     --     layer = kLayer.WirelessB, keyHDMI = "ledHDMIWirelessB", keyUSB = "ledUSBWirelessB",
-    --     base = "W02-WirelessB", conf = "J26-ConferenceWirelessB", camera = "J16-CamSelectWirelessB",
+    --     base = "W02-WirelessB", conf = "J26-ConferenceWirelessB", camera = "J16-CamSelectWirelessB", confNeedsUSB = true,
     -- },
 }
 
@@ -185,7 +175,7 @@ layerConfig = {
     [kLayer.StreamMusic]   = { show = {"S10-StreamMusic"}, keyHelp = "StreamMusic" },
 }
 
-kRoom = { RoomA = "RoomA", RoomB = "RoomB" }
+kRoom = { RoomA = "RoomA", RoomB = "RoomB" } -- Keys must match roomName.String on each System Automation block.
 
 -- Keys must match roomName.String on each System Automation block.
 sideRoomNames = {
@@ -214,7 +204,7 @@ labelConfig = {
 -------------------[ Constant Tables ]-------------------
 
 pageUCI = nil
-compRoomControls = nil
+compRoomControls = nil -- compRoomControls block
 compRoomMode = nil   -- { btnRoomMode 1..3 } from the Divisible Space block
 roomSide = nil       -- kRoom.RoomA / kRoom.RoomB from roomControls.roomName
 
@@ -237,10 +227,8 @@ end
 stateDebug = true
 layerDefault = tonumber(Uci.Variables.layerDefault and Uci.Variables.layerDefault.Value) or 7
 legendStart = { divided = "Start Room", combined = "Start Rooms Combined" }
-legendNavSource = {
-    divided  = { [7] = "Teams PC", [8] = "Teams PC", [9] = "Laptop", [10] = "Laptop", [11] = "Wireless", [12] = "Wireless" },
-    combined = { [7] = "Teams PC A", [8] = "Teams PC B", [9] = "Laptop A", [10] = "Laptop B", [11] = "Wireless A", [12] = "Wireless B" },
-}
+-- Combined legends; divided drops the trailing " A"/" B"
+legendNavSource = { [7] = "Teams PC A", [8] = "Teams PC B", [9] = "Laptop A", [10] = "Laptop B", [11] = "Wireless A", [12] = "Wireless B" }
 
 state = {
     activeLayer = kLayer.Start,
@@ -258,11 +246,11 @@ timerInactivity = Timer.New()
 
 -------------------[ Setup ]-------------------
 
-function debugPrint(str)
+function debugPrint(str) -- Prints debug messages to the console if stateDebug is true.
     if stateDebug then print("["..(pageUCI or "UCI").."] "..str) end
 end
 
-function getComp(name)
+function getComp(name) -- Returns the component with the given name.
     if not name or name == "" then return nil end
     local comp = Component.New(name)
     local ctrlList = comp and Component.GetControls(comp)
@@ -272,12 +260,12 @@ end
 
 -------------------[ Discovery ]-------------------
 
-function resolvePageName()
+function resolvePageName() -- Returns the name of the UCI page.
     local pages = Uci.GetUciPages()
     return pages and pages[1] and pages[1].Name
 end
 
-function validateControls()
+function validateControls() -- Validates that all required controls are present.
     local required = {
         "btnStartSystem","btnNavShutdown","btnShutdownCancel","btnShutdownConfirm",
         "knbProgressBar","txtProgressBar","txtPowerProgress",
@@ -294,14 +282,14 @@ function validateControls()
     for _, name in ipairs(required) do
         if not Controls[name] then table.insert(missing, name) end
     end
-    if not Controls.ledTouchActivity then debugPrint("Warning: Optional control missing: ledTouchActivity") end
+    if not Controls['ledTouchActivity'] then debugPrint("Warning: Optional control missing: ledTouchActivity") end
     if #missing == 0 then return true end
     print("ERROR: UCIController validation failed - Missing required controls:")
     for _, name in ipairs(missing) do print("  - "..name) end
     return false
 end
 
-function validateLayers()
+function validateLayers() -- Validates that all required layers are present.
     local pageLayers = Uci.GetUciPageLayers(pageUCI)
     if not pageLayers then
         print("ERROR ["..pageUCI.."]: could not retrieve UCI page layers")
@@ -359,7 +347,7 @@ end
 
 -------------------[ Divisible Space ]-------------------
 
-function getRoomState()
+function getRoomState() -- Returns the current room state.
     if not compRoomMode then return "divided" end
     if compRoomMode[1] and compRoomMode[1].Boolean then return "divided" end
     if compRoomMode[2] and compRoomMode[2].Boolean then return "combinedA" end
@@ -367,7 +355,7 @@ function getRoomState()
     return "divided"
 end
 
-function getPostWarmingLayer()
+function getPostWarmingLayer() -- Returns the layer to show after warming up.
     local roomState = getRoomState()
     if roomState == "combinedA" then return kLayer.PCA end
     if roomState == "combinedB" then return kLayer.PCB end
@@ -375,7 +363,7 @@ function getPostWarmingLayer()
 end
 
 -- Divided: only this side's source layers are allowed. Non-source layers are never gated.
-function showLayer(layerIndex, roomState)
+function showLayer(layerIndex, roomState) -- Returns true if the layer should be shown.
     if roomState ~= "divided" or not roomSide then return true end
     if not (layerConfig[layerIndex] and layerConfig[layerIndex].keySource) then return true end
     return sideLayers[roomSide][layerIndex] == true
@@ -384,9 +372,9 @@ end
 function updateRoomUI(roomState)
     local mode = roomState == "divided" and "divided" or "combined"
     local isDivided = mode == "divided"
-    Controls.btnStartSystem.Legend = legendStart[mode]
-    for i, legend in pairs(legendNavSource[mode]) do
-      if txtNav[i] then txtNav[i].String = legend end
+    Controls['btnStartSystem'].Legend = legendStart[mode]
+    for i, legend in pairs(legendNavSource) do
+      if txtNav[i] then txtNav[i].String = isDivided and legend:gsub(" [AB]$", "") or legend end
     end
     for _, i in ipairs(sideHiddenNav[roomSide] or {}) do
       if btnNav[i] then btnNav[i].IsInvisible = isDivided end
@@ -397,7 +385,7 @@ function updateRoomUI(roomState)
   
 -------------------[ Visibility ]-------------------
 
-function want(desired, names, visible)
+function want(desired, names, visible) -- Sets the visibility of the given layers.
     if not names then return end
     if type(names) ~= "table" then names = {names} end
     for _, name in ipairs(names) do
@@ -405,7 +393,7 @@ function want(desired, names, visible)
     end
 end
 
-function applyDesired(desired)
+function applyDesired(desired) -- Applies the desired visibility to the layers.
     for name, wantVis in pairs(desired) do
         local visOk, current = pcall(Uci.GetLayerVisibility, pageUCI, name)
         if not visOk then
@@ -418,28 +406,22 @@ function applyDesired(desired)
     end
 end
 
-function activeSourceKey()
+function activeSourceKey() -- Returns the key of the active source.
     local cfg = layerConfig[state.activeLayer]
     return cfg and cfg.keySource
 end
 
-function hdmiConnected(keySource)
+function hdmiConnected(keySource) -- Returns true if the HDMI is connected.
     return Controls[configSource[keySource].keyHDMI].Boolean
 end
 
-function usbConnected(keySource)
+function usbConnected(keySource) -- Returns true if the USB is connected.
     local def = configSource[keySource]
     return def.keyUSB and Controls[def.keyUSB].Boolean
 end
 
-function showConferenceLayer(def, usb)
-    if not def.conf then return false end
-    if configSkip.skip[def.layer] then return usb end
-    return true
-end
-
 -- Help is evaluated by the page that owns it: closed → I02-HelpBtn, open → I02-Help with that key's copy.
-function applyHelp(desired, keyHelp, isSource)
+function applyHelp(desired, keyHelp, isSource) -- Applies the help copy to the desired layers.
     local copy = helpCopy[keyHelp]
     if not copy then return end
     if not state.helpOpen then
@@ -447,55 +429,48 @@ function applyHelp(desired, keyHelp, isSource)
         return
     end
     want(desired, "I02-Help", true)
-    Controls.txtHelpTitle.String   = copy.title or ""
-    Controls.txtHelpHeading.String = copy.heading or ""
-    Controls.txtHelpBody.String    = copy.body or ""
+    Controls['txtHelpTitle'].String   = copy.title or ""
+    Controls['txtHelpHeading'].String = copy.heading or ""
+    Controls['txtHelpBody'].String    = copy.body or ""
     if isSource then
         want(desired, layerConf, false)
         want(desired, {"I03-HDMIDisc", "I04-USBDisc"}, false)
     end
 end
 
-function applySourceOverlay(desired, keySource, roomState)
+function applySourceOverlay(desired, keySource, roomState) -- Applies the source overlay to the desired layers.
     local def = configSource[keySource]
     if not hdmiConnected(keySource) then
         want(desired, "I03-HDMIDisc", true)
-        Controls.txtHDMIDisc.String = discTextHDMI[keySource] or ""
+        Controls['txtHDMIDisc'].String = discText.hdmi:format(sourceLabel[keySource] or keySource)
         return
     end
-
-    local usb = usbConnected(keySource)
+    local usb        = usbConnected(keySource)
     local isCombined = (roomState ~= "divided")
-    local mode = isCombined and "combined" or "divided"
+    local mode       = isCombined and "combined" or "divided"
+    local acprOn     = not configACPR.disableACPRShow
     want(desired, def.base, true)
 
-    if def.conf then
-        if isCombined then want(desired, def.camera, true) end
-
-        if showConferenceLayer(def, usb) then
-            want(desired, def.conf, true)
-        end
-
-        if def.keyUSB and not usb then
-            want(desired, "I04-USBDisc", true)
-            Controls.txtUSBDisc.String = discTextUSB[keySource] or ""
-        end
-
-        if usb then
-            if def.hidPrivDiv then want(desired, isCombined and def.hidPrivComb or def.hidPrivDiv, true) end
-            if not configACPR.disableACPRShow then want(desired, layerACPRBtn[mode], true) end
-        end
+    if def.keyUSB and not usb then
+        want(desired, "I04-USBDisc", true)
+        Controls['txtUSBDisc'].String = discText.usb:format(sourceLabel[keySource] or keySource)
     end
 
-    if def.conf and not configACPR.disableACPRShow then
-        local bypass = isCombined and Controls.ledACPRBypassCombine or Controls.ledACPRBypassDivide
-        if not bypass.Boolean then want(desired, layerACPR[mode], true) end
+    if def.conf and (usb or not def.confNeedsUSB) then -- single conference gate
+        want(desired, def.conf, true)
+        if isCombined then want(desired, def.camera, true) end
+        if usb then
+            if def.hidPrivDiv then want(desired, isCombined and def.hidPrivComb or def.hidPrivDiv, true) end
+            if acprOn then want(desired, layerACPRBtn[mode], true) end
+        end
+        local bypass = isCombined and Controls['ledACPRBypassCombine'] or Controls['ledACPRBypassDivide']
+        if acprOn and not bypass.Boolean then want(desired, layerACPR[mode], true) end
     end
 
     applyHelp(desired, keySource, true) -- last: open help hides conf/USB
 end
 
-function buildDesired(roomState)
+function buildDesired(roomState) -- Builds the desired visibility for the layers.
     local desired = {}
     want(desired, layersToHide, false)
 
@@ -510,8 +485,8 @@ function buildDesired(roomState)
         want(desired, cfg.hide, false)
     end
 
-    want(desired, "I01-CallActive", Controls.ledOffHook.Boolean)
-    want(desired, "J08-CamPresetSaved", Controls.ledPresetSaved.Boolean)
+    want(desired, "I01-CallActive", Controls['ledCallActive'].Boolean)
+    want(desired, "J08-CamPresetSaved", Controls['ledPresetSaved'].Boolean)
     want(desired, "D01-ShutdownConfirm", state.shutdownConfirm)
 
     local keySource = activeSourceKey()
@@ -531,7 +506,7 @@ function refreshLayers()
     applyDesired(buildDesired(getRoomState()))
 end
 
-function setHelpOpen(isOpen)
+function setHelpOpen(isOpen) -- Sets the help open state.
     state.helpOpen = isOpen
     debugPrint("Help → "..(isOpen and "open" or "closed").." (page="..tostring(kLayerName[state.activeLayer])..")")
     refreshLayers()
@@ -539,11 +514,11 @@ end
 
 -------------------[ Navigation ]-------------------
 
-function interlockNav()
+function interlockNav() -- Interlocks the navigation buttons.
     for idx, btn in pairs(btnNav) do btn.Boolean = (idx == state.activeLayer) end
 end
 
-function goToLayer(layerIndex, source)
+function goToLayer(layerIndex, source) -- Goes to the given layer.
     source = source or "Navigation"
     local prev = state.activeLayer
     state.activeLayer = layerIndex
@@ -555,14 +530,14 @@ function goToLayer(layerIndex, source)
     debugPrint("Layer "..(kLayerName[prev] or prev).." → "..(kLayerName[layerIndex] or layerIndex).." (Source: "..source..")")
 end
 
-function resetTouchInactivityTimer()
+function resetTouchInactivityTimer() -- Resets the touch inactivity timer.
     timerInactivity:Stop()
     if state.activeLayer ~= kLayer.RoomCombining then return end
-    local timeout = tonumber(Uci.Variables.timeTouchInactivity and Uci.Variables.timeTouchInactivity.Value) or 60
+    local timeout = tonumber(Uci.Variables['timeTouchInactivity'] and Uci.Variables['timeTouchInactivity'].Value) or 60
     timerInactivity:Start(timeout > 0 and timeout or 60)
 end
 
-function onTouchInactivityTimeout()
+function onTouchInactivityTimeout() -- Handles the touch inactivity timeout.
     timerInactivity:Stop()
     if state.activeLayer ~= kLayer.RoomCombining then return end
     goToLayer(kLayer.Start, "Inactivity Timeout")
@@ -570,18 +545,18 @@ end
 
 -------------------[ Power Progress ]-------------------
 
-function updateProgressBar(percent)
-    Controls.knbProgressBar.Value = percent
-    Controls.txtProgressBar.String = percent.."%"
+function updateProgressBar(percent) -- Updates the progress bar.
+    Controls['knbProgressBar'].Value = percent
+    Controls['txtProgressBar'].String = percent.."%"
 end
 
-function onProgressTick()
+function onProgressTick() -- Handles the progress tick.
     progressStep = progressStep + 1
     updateProgressBar(state.powerProgress == "warming" and progressStep or (100 - progressStep))
     if progressStep >= 100 then timerProgress:Stop() end
 end
 
-function onPowerProgress(cfg, active, source)
+function onPowerProgress(cfg, active, source) -- Handles the power progress.
     local isWarming = (cfg.mode == "warming")
     timerProgress:Stop()
 
@@ -598,7 +573,7 @@ function onPowerProgress(cfg, active, source)
     if not isWarming then state.pendingLayer = nil end
 
     state.powerProgress = cfg.mode
-    Controls.txtPowerProgress.String = cfg.text
+    Controls['txtPowerProgress'].String = cfg.text
     updateProgressBar(isWarming and 0 or 100)
     goToLayer(isWarming and kLayer.Warming or kLayer.Cooling, source)
 
@@ -611,7 +586,7 @@ end
 
 -------------------[ Room Controls ]-------------------
 
-function setSystemPower(isOn, source)
+function setSystemPower(isOn, source) -- Sets the system power and logs the event.
     local btn = compRoomControls and compRoomControls["btnSystemOnOff"]
     if not btn then
         print("ERROR: Power "..(isOn and "on" or "off").." refused — room controls / btnSystemOnOff unavailable")
@@ -622,7 +597,7 @@ function setSystemPower(isOn, source)
 end
 
 -- targetLayer nil (Start button): on → layerDefault, off → getPostWarmingLayer() after warmup.
-function ensureSystemIsOn(targetLayer)
+function ensureSystemIsOn(targetLayer) -- Ensures the system is on and goes to the target layer.
     local power = compRoomControls and compRoomControls["ledSystemPower"]
     if power and power.Boolean then
         goToLayer(targetLayer or layerDefault, "Source Active")
@@ -632,8 +607,8 @@ function ensureSystemIsOn(targetLayer)
     setSystemPower(true, "System Start")
 end
 
-function initRoomControls()
-    local name = Uci.Variables.compRoomControls and Uci.Variables.compRoomControls.String
+function initRoomControls() -- Initializes the room controls.
+    local name = Uci.Variables['compRoomControls'] and Uci.Variables['compRoomControls'].String
     if not name or name == "" then
         local page = pageUCI:match("uci%s+([^(]+)")
         name = page and (componentNames.roomControlsPrefix..page:gsub("%s+", ""))
@@ -659,7 +634,7 @@ function initRoomControls()
     return true
 end
 
-function initDivisibleSpace()
+function initDivisibleSpace() -- Initializes the divisible space.
     local comp = getComp(componentNames.divisibleSpace)
     if not comp then
         debugPrint("DivisibleSpace: component not found (feature disabled)")
@@ -676,7 +651,7 @@ function initDivisibleSpace()
     end
 end
 
-function initSyncFromRoomControls()
+function initSyncFromRoomControls() -- Initializes the sync from the room controls.
     if not compRoomControls then return end
     for _, cfg in ipairs(powerProgressConfig) do
         local led = compRoomControls[cfg.key]
@@ -691,7 +666,7 @@ end
 
 -------------------[ Legends ]-------------------
 
-function initLabels()
+function initLabels() -- Initializes the labels.
     local count, missing = 0, 0
     local function registerLegend(name, required)
         local key = "txt"..name
@@ -707,7 +682,7 @@ function initLabels()
         end
     end
 
-    for _, cfg in ipairs(labelConfig) do
+    for _, cfg in ipairs(labelConfig) do 
         if cfg.single then
             for _, name in ipairs(cfg.single) do registerLegend(name, true) end
         elseif cfg.indices then
@@ -729,44 +704,50 @@ for idx, btn in pairs(btnNav) do
     btn.EventHandler = function() goToLayer(idx, "btnNav") end
 end
 
-Controls.btnStartSystem.EventHandler = function() ensureSystemIsOn() end
+Controls['btnStartSystem'].EventHandler = function() ensureSystemIsOn() end
 
-Controls.btnNavShutdown.EventHandler = function()
+Controls['btnNavShutdown'].EventHandler = function()
     state.shutdownConfirm = true
     refreshLayers()
 end
 
-Controls.btnShutdownCancel.EventHandler = function()
+Controls['btnShutdownCancel'].EventHandler = function()
     state.shutdownConfirm = false
     refreshLayers()
 end
 
-Controls.btnShutdownConfirm.EventHandler = function()
+Controls['btnShutdownConfirm'].EventHandler = function()
     state.shutdownConfirm = false
     setSystemPower(false, "System Shutdown")
 end
 
-Controls.btnHelpOpen.EventHandler = function() setHelpOpen(true) end
-Controls.btnHelpClose.EventHandler = function() setHelpOpen(false) end
+Controls['btnHelpOpen'].EventHandler = function() setHelpOpen(true) end
+Controls['btnHelpClose'].EventHandler = function() setHelpOpen(false) end
 
+-- HDMI/USB connect: update layers only; do not wake room (ledUSBPCA etc. emulate-connect on script start)
 for key, def in pairs(configSource) do
     local function onSourceConnect(ctl)
-        if ctl.Boolean and showLayer(def.layer, getRoomState()) then
-            ensureSystemIsOn(def.layer)
-        else
-            refreshLayers()
-        end
+        refreshLayers()
+        if not ctl.Boolean or not showLayer(def.layer, getRoomState()) then return end
+        local power = compRoomControls and compRoomControls["ledSystemPower"]
+        if power and power.Boolean then goToLayer(def.layer, "Source Active") end
     end
     Controls[def.keyHDMI].EventHandler = onSourceConnect
     if def.keyUSB then Controls[def.keyUSB].EventHandler = onSourceConnect end
 end
 
-for _, name in ipairs({"ledACPRBypassDivide", "ledACPRBypassCombine", "ledPresetSaved", "ledOffHook"}) do
+for _, name in ipairs({"ledACPRBypassDivide", "ledACPRBypassCombine", "ledPresetSaved"}) do
     Controls[name].EventHandler = function() refreshLayers() end
 end
 
-if Controls.ledTouchActivity then
-    Controls.ledTouchActivity.EventHandler = function() resetTouchInactivityTimer() end
+if Controls['ledOffHook'] then
+    Controls['ledOffHook'].EventHandler = function(ctl)
+        if ctl.Boolean then ensureSystemIsOn(layerDefault) else refreshLayers() end
+    end
+end
+
+if Controls['ledTouchActivity'] then
+    Controls['ledTouchActivity'].EventHandler = function() resetTouchInactivityTimer() end
 end
 
 timerProgress.EventHandler = onProgressTick
