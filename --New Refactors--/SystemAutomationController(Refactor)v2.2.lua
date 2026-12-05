@@ -440,7 +440,7 @@ end
 
 -------------------[ System power ]-------------------
 
-function setEnableDisablePowerControls(enabled)
+function enablePowerControls(enabled)
   Controls['btnSystemOnOff'].IsDisabled = not enabled
   Controls['btnSystemOn'].IsDisabled = not enabled
   Controls['btnSystemOff'].IsDisabled = not enabled
@@ -457,7 +457,7 @@ end
 function powerOn()
   debugMsg("[Power] On (User)")
   if Controls['btnSystemOnTrig'] then Controls['btnSystemOnTrig']:Trigger() end
-  setEnableDisablePowerControls(false)
+  enablePowerControls(false)
   Controls['ledSystemWarming'].Boolean = true
   timerWarmup:Start(config.warmupTime)
   setSystemPowerFB(true)
@@ -472,7 +472,7 @@ end
 function powerOff(sourceTag)
   debugMsg("[Power] Off (" .. (sourceTag or "User") .. ")")
   if Controls['btnSystemOffTrig'] then Controls['btnSystemOffTrig']:Trigger() end
-  setEnableDisablePowerControls(false)
+  enablePowerControls(false)
   Controls['ledSystemCooling'].Boolean = true
   timerCooldown:Start(config.cooldownTime)
   setSystemPowerFB(false)
@@ -529,7 +529,7 @@ end
 timerWarmup.EventHandler = function()   -- re-enable power buttons after warmup period ends
   debugMsg("Warmup complete")
   Controls['ledSystemWarming'].Boolean = false
-  setEnableDisablePowerControls(true)
+  enablePowerControls(true)
   timerWarmup:Stop()
   publishNotification()
 end
@@ -537,7 +537,7 @@ end
 timerCooldown.EventHandler = function() -- re-enable power buttons after cooldown period ends
   debugMsg("Cooldown complete")
   Controls['ledSystemCooling'].Boolean = false
-  setEnableDisablePowerControls(true)
+  enablePowerControls(true)
   timerCooldown:Stop()
   publishNotification()
 end
@@ -630,9 +630,9 @@ function funcInit()
   initConfigPresets()  -- Fills defaultConfigs for every name in presetNames via buildPreset()
   
   roomName = "[" .. Controls['roomName'].String .. "]"
-  debugMsg("Init started; debug=" .. tostring(stateDebug))
+  debugMsg("=== Initialization Started ===" .. " Debug: " .. tostring(stateDebug) .. " Room Name: " .. roomName)
 
-  setEnableDisablePowerControls(true)
+  enablePowerControls(true)
   getComponentNames()
 
   Controls['txtMotionMode'].Choices = motionChoices
@@ -652,6 +652,7 @@ function funcInit()
 
   getStatus()
   debugMsg("Ready - " .. getGainCount() .. " gains")
+  debugMsg("=== Initialization Completed ===")
 end
 
 funcInit()

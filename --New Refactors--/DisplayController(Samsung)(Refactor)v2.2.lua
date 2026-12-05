@@ -8,7 +8,6 @@
   Samsung displays plugin v1.5 — power management and input switching.
   Integrates with SystemAutomationController.
   Per-row On/Off booleans follow reported PowerStatus (setPowerRowState).
-  2.2: direct component access (no safeDisplayAccess wrapper)
 ]]--
 
 -------------------[ Configuration ]-------------------
