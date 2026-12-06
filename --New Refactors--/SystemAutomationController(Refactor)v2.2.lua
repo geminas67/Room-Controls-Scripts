@@ -1,10 +1,10 @@
 --[[
   System Automation Controller (Lean) - Q-SYS Control Script
   Author: Nikolas Smith, Q-SYS
-  Version: 2.2 | Date: 2026-11-27
+  Version: 2.3 | Date: 2026-12-06
   Firmware Req: 10.4
   Power, audio, video privacy (off.hook), displays, motion, multi-gain, ACPR
-  2.2: each decision stated once (presets, config, one-or-all loops, handler wiring)
+  2.3: each decision stated once (presets, config, one-or-all loops, handler wiring)
 ]]--
 
 -------------------[ Configuration ]-------------------
@@ -655,6 +655,12 @@ function funcInit() -- one-time: validate pins, presets, discovery, handler wiri
   forEach('compVideoBridge', function(_, i) setcompVideoBridge(i) end)
   forEach('compGains',       function(_, i) setcompGain(i) end)
   forEach('devDisplays',     function(_, i) setcompDisplay(i) end)
+
+  if Controls['btnSystemOnOff'].Boolean then
+    powerOn("funcInit() power on")
+  else
+    powerOff("funcInit() power off")
+  end
 
   getStatus()
   debugMsg("Ready - " .. getGainCount() .. " gains")
