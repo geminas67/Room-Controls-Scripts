@@ -1,5 +1,5 @@
 --[[
-  System Automation Controller (Lean) - Q-SYS Control Script
+  System Automation Controller - Q-SYS Control Script
   Author: Nikolas Smith, Q-SYS
   Version: 2.3 | Date: 2026-12-06
   Firmware Req: 10.4
@@ -656,12 +656,8 @@ function funcInit() -- one-time: validate pins, presets, discovery, handler wiri
   forEach('compGains',       function(_, i) setcompGain(i) end)
   forEach('devDisplays',     function(_, i) setcompDisplay(i) end)
 
-  if Controls['btnSystemOnOff'].Boolean then
-    powerOn("funcInit()")
-  else
-    powerOff("funcInit()")
-  end
-
+  if Controls['btnSystemOnOff'].Boolean then powerOn("funcInit()") else powerOff("funcInit()") end
+  
   getStatus()
   debugMsg("Ready - " .. getGainCount() .. " gains")
   debugMsg("=== Initialization Completed ===")
