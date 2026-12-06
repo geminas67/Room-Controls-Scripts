@@ -657,9 +657,9 @@ function funcInit() -- one-time: validate pins, presets, discovery, handler wiri
   forEach('devDisplays',     function(_, i) setcompDisplay(i) end)
 
   if Controls['btnSystemOnOff'].Boolean then
-    powerOn("funcInit() power on")
+    powerOn("funcInit()")
   else
-    powerOff("funcInit() power off")
+    powerOff("funcInit()")
   end
 
   getStatus()
