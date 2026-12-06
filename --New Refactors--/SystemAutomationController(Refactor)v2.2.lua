@@ -407,13 +407,11 @@ function setcompGain(idx) -- bind gain selector slot idx; level/mute changes on 
   end
 end
 
--- Optional pin: resolve system_mute component only (no block feedback handlers).
-function setcompSystemMute()
+function setcompSystemMute() -- Optional pin: resolve system_mute component only (no block feedback handlers).
   if Controls['compSystemMute'] then compSystemMute = setComp(Controls['compSystemMute'], "System Mute") end
 end
 
--- Bind ACPR plugin; TrackingBypass toggles legend; initial state follows call sync off.hook.
-function setcompCamACPR()
+function setcompCamACPR() -- Bind ACPR plugin; TrackingBypass toggles legend; initial state follows call sync off.hook.
   if not Controls['compACPR'] then return end
   compCamACPR = setComp(Controls['compACPR'], "Camera ACPR")
   if compCamACPR ~= nil then
@@ -425,43 +423,37 @@ function setcompCamACPR()
   end
 end
 
--- Bind display plugin selector slot idx (power triggers only; no ongoing feedback).
-function setcompDisplay(idx)
+function setcompDisplay(idx) -- Bind display plugin selector slot idx (power triggers only; no ongoing feedback).
   compDisplays[idx] = setComp(asArray(Controls['devDisplays'])[idx], "Display [" .. idx .. "]")
 end
 
--- Forward mute Boolean to system_mute component when that optional block is bound.
-function setSystemMute(state)
+function setSystemMute(state) -- Forward mute Boolean to system_mute component when that optional block is bound.
   if compSystemMute ~= nil then compSystemMute["mute"].Boolean = state end
 end
 
 -------------------[ Displays ]-------------------
 
--- Fire PowerOn or PowerOff trigger on every bound display plugin instance.
-function powerDisplays(on)
+function powerDisplays(on) -- Fire PowerOn or PowerOff trigger on every bound display plugin instance.
   local trig = on and "PowerOn" or "PowerOff"
   eachComp(compDisplays, nil, function(_, display) display[trig]:Trigger() end)
 end
 
 -------------------[ System power ]-------------------
 
--- Lock or unlock all power buttons (used during warmup/cooldown).
-function enablePowerControls(enabled)
+function enablePowerControls(enabled) -- Lock or unlock all power buttons (used during warmup/cooldown).
   Controls['btnSystemOnOff'].IsDisabled = not enabled
   Controls['btnSystemOn'].IsDisabled = not enabled
   Controls['btnSystemOff'].IsDisabled = not enabled
 end
 
--- Keep ledSystemPower, btnSystemOnOff, btnSystemOn, and btnSystemOff mutually consistent with powerState.
-function setSystemPowerFB(powerState)
+function setSystemPowerFB(powerState) -- Set power LED, buttons, and power state feedback.
   Controls['ledSystemPower'].Boolean = powerState
   Controls['btnSystemOnOff'].Boolean = powerState
   Controls['btnSystemOn'].Boolean = powerState
   Controls['btnSystemOff'].Boolean = not powerState
 end
 
--- Start warmup timer, enable AV (defaults, unmute non-policy paths, audio privacy on, displays on); video privacy stays with off.hook.
-function powerOn(sourceTag)
+function powerOn(sourceTag) -- Start warmup timer, enable AV (defaults, unmute non-policy paths, audio privacy on, displays on); video privacy stays with off.hook.
   debugMsg("[Power] On (" .. (sourceTag or "User") .. ")")
   if Controls['btnSystemOnTrig'] then Controls['btnSystemOnTrig']:Trigger() end
   enablePowerControls(false)
@@ -475,8 +467,7 @@ function powerOn(sourceTag)
   publishNotification()
 end
 
--- Cooldown timer, power FB off, privacy on, mute all non-Mic gains, displays off, decline calls; Mic mutes unchanged.
-function powerOff(sourceTag, manualOff)
+function powerOff(sourceTag, manualOff) -- Cooldown timer, power FB off, privacy on, mute all non-Mic gains, displays off, decline calls; Mic mutes unchanged.
   debugMsg("[Power] Off (" .. (sourceTag or "User") .. ")")
   if Controls['btnSystemOffTrig'] then Controls['btnSystemOffTrig']:Trigger() end
   enablePowerControls(false)
@@ -497,8 +488,7 @@ end
 
 -------------------[ Motion ]-------------------
 
--- Motion seen: stop shutdown timer and optionally powerOn in Motion On/Off mode; lost: start motionTimeout timer.
-function getMotion()
+function getMotion() -- Check motion mode and power state; if Motion On/Off and power off, power on. If Motion Off, start motion timeout.
   local mode = Controls['txtMotionMode'].String
   debugMsg("[Motion] check")
   if Controls['ledMotionIn'].Boolean then
@@ -517,8 +507,7 @@ end
 
 -------------------[ Fire alarm ]-------------------
 
--- Alarm active: system mute on and displays off; clearing alarm restores displays only if room power LED is on.
-function setFireAlarm(alarmState)
+function setFireAlarm(alarmState) -- system mute on and displays off; clearing alarm restores displays only if room power LED is on.
   if alarmState or Controls['ledSystemPower'].Boolean then
     setSystemMute(alarmState)
     powerDisplays(not alarmState)
