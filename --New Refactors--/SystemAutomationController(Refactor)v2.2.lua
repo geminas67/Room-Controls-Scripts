@@ -126,7 +126,7 @@ function applyActiveConfig(roomType) -- point global config at the built preset 
   stateDebug = config.debug ~= false
 end
 
-function updateConfigValueControls(roomType) -- push defaultConfigs[roomType] into each timing/volume value pin; lock pins unless preset is User Defined.
+function updateConfigValues(roomType) -- push defaultConfigs[roomType] into each timing/volume value pin; lock pins unless preset is User Defined.
   for _, map in ipairs(configValueMaps) do
     if Controls[map.control] then
       Controls[map.control].Value = defaultConfigs[roomType][map.config]
@@ -591,7 +591,7 @@ end)
 if Controls['selDefaultConfigs'] then
   Controls['selDefaultConfigs'].EventHandler = function(ctl) -- switch active config, value pins, gain types, and volumes
     applyActiveConfig(ctl.String)
-    updateConfigValueControls(ctl.String)
+    updateConfigValues(ctl.String)
     setGainTypeAssignments(ctl.String)
     applyVolumeDefaults()
   end
@@ -634,7 +634,7 @@ function funcInit() -- one-time: validate pins, presets, discovery, handler wiri
   forEach('typeGain', function(ctl) ctl.Choices = { "Mic", "Gain" } end)
 
   if Controls['selDefaultConfigs'] then
-    updateConfigValueControls(Controls['selDefaultConfigs'].String)
+    updateConfigValues(Controls['selDefaultConfigs'].String)
   end
 
   setGainTypeAssignments()
