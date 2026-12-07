@@ -94,14 +94,20 @@ function eachComp(list, idx, fn) -- for each non-nil entry in a comp* table, cal
   end
 end
 
-function validateControls() -- abort init if any required pin is missing from Controls; optional pins are checked where used, not here.
+function validateControls() -- abort init if any required pin is missing from Controls; optional pins (triggers, notification id) checked where used.
   local missing = {}
   for _, name in ipairs({
-    "roomName", "txtStatus","btnSystemOnOff", "btnSystemOn", "btnSystemOff",
+    "roomName", "txtStatus","btnSystemOnOff", "btnSystemOn", "btnSystemOff", "btnSystemOnTrig", "btnSystemOffTrig",
     "ledSystemPower", "ledSystemWarming", "ledSystemCooling", "btnAudioPrivacy",
     "ledMotionIn", "ledMotionTimeoutActive", "ledMotionGraceActive", "txtMotionMode",
+    "compCallSync", "compSystemMute", "compACPR", "compVideoBridge", "compGains", "devDisplays",
+    "btnVideoPrivacy", "knbVolumeFader", "btnVolumeMute", "btnVolumeUp", "btnVolumeDn", "typeGain",
+    "selDefaultConfigs",
   }) do
     if not Controls[name] then table.insert(missing, name) end
+  end
+  for _, map in ipairs(configValueMaps) do
+    if not Controls[map.control] then table.insert(missing, map.control) end
   end
   if #missing == 0 then return true end
   print("ERROR: Missing controls: " .. table.concat(missing, ", "))
@@ -115,7 +121,7 @@ function buildPreset(roomType) -- merge presetBase + room overrides into one tab
   for key, val in pairs(presetOverrides[roomType] or {}) do preset[key] = val end
   if roomType == "User Defined" then
     for _, map in ipairs(configValueMaps) do
-      if Controls[map.control] then preset[map.config] = Controls[map.control].Value end
+      preset[map.config] = Controls[map.control].Value
     end
   end
   return preset
@@ -128,16 +134,15 @@ end
 
 function updateConfigValues(roomType) -- push defaultConfigs[roomType] into each timing/volume value pin; lock pins unless preset is User Defined.
   for _, map in ipairs(configValueMaps) do
-    if Controls[map.control] then
-      Controls[map.control].Value = defaultConfigs[roomType][map.config]
-      Controls[map.control].IsDisabled = roomType ~= "User Defined"
-    end
+    Controls[map.control].Value = defaultConfigs[roomType][map.config]
+    Controls[map.control].IsDisabled = roomType ~= "User Defined"
   end
 end
 
 function initConfigPresets() -- pre-build every named preset into defaultConfigs, then activate the room-type selector (or Default).
   for _, name in ipairs(presetNames) do defaultConfigs[name] = buildPreset(name) end
-  applyActiveConfig(Controls['selDefaultConfigs'] and Controls['selDefaultConfigs'].String or "Default")
+  local roomType = Controls['selDefaultConfigs'].String
+  applyActiveConfig(roomType ~= "" and roomType or "Default")
 end
 
 -------------------[ Status ]-------------------
@@ -213,9 +218,9 @@ function getComponentNames() -- match design components to componentTypes, sort 
     end
   end
   for _, list in pairs(names) do table.sort(list); table.insert(list, strClear) end
-  if Controls['compCallSync'] then Controls['compCallSync'].Choices = names.callSync end
-  if Controls['compSystemMute'] then Controls['compSystemMute'].Choices = names.systemMute end
-  if Controls['compACPR'] then Controls['compACPR'].Choices = names.camACPR end
+  Controls['compCallSync'].Choices = names.callSync
+  Controls['compSystemMute'].Choices = names.systemMute
+  Controls['compACPR'].Choices = names.camACPR
   forEach('compVideoBridge', function(ctl) ctl.Choices = names.videoBridge end)
   forEach('compGains', function(ctl) ctl.Choices = names.gains end)
   forEach('devDisplays', function(ctl) ctl.Choices = names.displays end)
@@ -238,7 +243,8 @@ function getDefaultVolumeForType(gainType) -- get the default volume % from the 
 end
 
 function setGainTypeAssignments(roomType) -- set the gain type assignments for the active config
-  roomType = roomType or (Controls['selDefaultConfigs'] and Controls['selDefaultConfigs'].String) or "Default"
+  roomType = roomType or Controls['selDefaultConfigs'].String
+  if roomType == "" then roomType = "Default" end
   local assign = gainTypeAssignment[roomType] or gainTypeAssignment["Default"]
   forEach('typeGain', function(ctl, i)
     if assign[i] then
@@ -407,12 +413,11 @@ function setcompGain(idx) -- bind gain selector slot idx; level/mute changes on 
   end
 end
 
-function setcompSystemMute() -- Optional pin: resolve system_mute component only (no block feedback handlers).
-  if Controls['compSystemMute'] then compSystemMute = setComp(Controls['compSystemMute'], "System Mute") end
+function setcompSystemMute() -- resolve system_mute component only (no block feedback handlers).
+  compSystemMute = setComp(Controls['compSystemMute'], "System Mute")
 end
 
 function setcompCamACPR() -- Bind ACPR plugin; TrackingBypass toggles legend; initial state follows call sync off.hook.
-  if not Controls['compACPR'] then return end
   compCamACPR = setComp(Controls['compACPR'], "Camera ACPR")
   if compCamACPR ~= nil then
     compCamACPR["TrackingBypass"].EventHandler = function()
@@ -455,7 +460,7 @@ end
 
 function powerOn(sourceTag) -- Start warmup timer, enable AV (defaults, unmute non-policy paths, audio privacy on, displays on); video privacy stays with off.hook.
   debugMsg("[Power] On (" .. (sourceTag or "User") .. ")")
-  if Controls['btnSystemOnTrig'] then Controls['btnSystemOnTrig']:Trigger() end
+  Controls['btnSystemOnTrig']:Trigger()
   enablePowerControls(false)
   Controls['ledSystemWarming'].Boolean = true
   timerWarmup:Start(config.warmupTime)
@@ -469,7 +474,7 @@ end
 
 function powerOff(sourceTag, manualOff) -- Cooldown timer, power FB off, privacy on, mute all non-Mic gains, displays off, decline calls; Mic mutes unchanged.
   debugMsg("[Power] Off (" .. (sourceTag or "User") .. ")")
-  if Controls['btnSystemOffTrig'] then Controls['btnSystemOffTrig']:Trigger() end
+  Controls['btnSystemOffTrig']:Trigger()
   enablePowerControls(false)
   Controls['ledSystemCooling'].Boolean = true
   timerCooldown:Start(config.cooldownTime)
@@ -563,8 +568,8 @@ end
 Controls['ledMotionIn'].EventHandler = getMotion
 
 Controls['compCallSync'].EventHandler = setcompCallSync
-if Controls['compSystemMute'] then Controls['compSystemMute'].EventHandler = setcompSystemMute end
-if Controls['compACPR'] then Controls['compACPR'].EventHandler = setcompCamACPR end
+Controls['compSystemMute'].EventHandler = setcompSystemMute
+Controls['compACPR'].EventHandler = setcompCamACPR
 forEach('compVideoBridge', function(ctl, i) ctl.EventHandler = function() setcompVideoBridge(i) end end)
 forEach('compGains',       function(ctl, i) ctl.EventHandler = function() setcompGain(i) end end)
 forEach('devDisplays',     function(ctl, i) ctl.EventHandler = function() setcompDisplay(i) end end)
@@ -588,21 +593,17 @@ forEach('typeGain', function(ctl, i) -- slot 1 skipped; other slots snap hardwar
   end
 end)
 
-if Controls['selDefaultConfigs'] then
-  Controls['selDefaultConfigs'].EventHandler = function(ctl) -- switch active config, value pins, gain types, and volumes
-    applyActiveConfig(ctl.String)
-    updateConfigValues(ctl.String)
-    setGainTypeAssignments(ctl.String)
-    applyVolumeDefaults()
-  end
+Controls['selDefaultConfigs'].EventHandler = function(ctl) -- switch active config, value pins, gain types, and volumes
+  applyActiveConfig(ctl.String)
+  updateConfigValues(ctl.String)
+  setGainTypeAssignments(ctl.String)
+  applyVolumeDefaults()
 end
 
 for _, map in ipairs(configValueMaps) do
-  if Controls[map.control] then
-    Controls[map.control].EventHandler = function(ctl) -- while User Defined preset selected, write pin into defaultConfigs live
-      if Controls['selDefaultConfigs'] and Controls['selDefaultConfigs'].String == "User Defined" then
-        defaultConfigs["User Defined"][map.config] = ctl.Value
-      end
+  Controls[map.control].EventHandler = function(ctl) -- while User Defined preset selected, write pin into defaultConfigs live
+    if Controls['selDefaultConfigs'].String == "User Defined" then
+      defaultConfigs["User Defined"][map.config] = ctl.Value
     end
   end
 end
@@ -618,10 +619,8 @@ function funcInit() -- one-time: validate pins, presets, discovery, handler wiri
     return
   end
 
-  if Controls['selDefaultConfigs'] then
-    Controls['selDefaultConfigs'].Choices = presetNames
-    if Controls['selDefaultConfigs'].String == "" then Controls['selDefaultConfigs'].String = "Default" end
-  end
+  Controls['selDefaultConfigs'].Choices = presetNames
+  if Controls['selDefaultConfigs'].String == "" then Controls['selDefaultConfigs'].String = "Default" end
   initConfigPresets()
   
   roomName = "[" .. Controls['roomName'].String .. "]"
@@ -633,9 +632,7 @@ function funcInit() -- one-time: validate pins, presets, discovery, handler wiri
   Controls['txtMotionMode'].Choices = motionChoices
   forEach('typeGain', function(ctl) ctl.Choices = { "Mic", "Gain" } end)
 
-  if Controls['selDefaultConfigs'] then
-    updateConfigValues(Controls['selDefaultConfigs'].String)
-  end
+  updateConfigValues(Controls['selDefaultConfigs'].String)
 
   setGainTypeAssignments()
   setcompCallSync()
