@@ -18,6 +18,18 @@ lenChMax = 2
 lookupNaC = "NaC"
 timerQuery, timerNaC = 0.1, 1.0
 
+requiredControls = {
+  "btnPad 0", -- zero key is separate; btnPad 1..9 are the array
+  "btnBackspace", "btnClear", "btnEnter", "btnChUp", "btnChDn",
+  "btnTVIPTV", "btnTVHDMI", "pinLookupGood",
+  "txtChanBuffer", "txtChanList", "txtClubChan", "txtClubBreakaway",
+  "txtQueryKey", "txtQueryValue", "txtIPTVMethod", "txtIPTVChan",
+  "txtTvCurrent", "txtMulticast", "txtBreakawayFb",
+  "lookpupCh", "lookupName", "lookupAddr",
+  "pulseQueryReq", "pulseChanEnter", "fbIPTV", "fbHDMI",
+  "valSnapshotPower", "setMSR",
+}
+
 -------------------[ Constant Tables ]-------------------
 
 chanByTV = {
@@ -29,59 +41,63 @@ chanByTV = {
 
 -------------------[ Constants ]-------------------
 
-stateDebug = true
-roomName = "[ipTV Controls]"
-destIPTV = "Tuner"
-chanBuffer = ""
-udpProtocol = "udp://"
-portSuffix = ":2005"
-tvCurrent = ""
+stateDebug = true               --True or False to enable debugging
+roomName = "[ipTV Controls]"    --Room name for debugging
+destIPTV = "Tuner"              --Tuner or Breakaway
+chanBuffer = ""                 --Buffer for the channel number to be entered
+udpProtocol = "udp://"          --UDP protocol
+portSuffix = ":2005"            --Port suffix
+tvCurrent = ""                  --Current TV selected from the ListBox
 
 -------------------[ Functions ]-------------------
 
 -------------------[ Setup ]-------------------
 
-function debugMsg(str)
+function debugMsg(str) -- print roomName-prefixed message to console when stateDebug is true
   if stateDebug then print(roomName .. " " .. str) end
 end
 
-function bindTrig(ctl, fn, label)
-  if not ctl then
-    debugMsg("bindTrig: missing " .. tostring(label))
-    return
+function validateControls() -- ensure required script controls and btnPad array (1..9) exist
+  local missing = {}
+  for _, name in ipairs(requiredControls) do
+    if not Controls[name] then table.insert(missing, name) end
   end
-  ctl.EventHandler = function()
-    fn()
+  for d = 1, 9 do
+    local padName = "btnPad " .. d
+    if not Controls[padName] then table.insert(missing, padName) end
   end
+  if #missing == 0 then return true end
+  print("ERROR: " .. roomName .. " validation failed - Missing required controls:")
+  for _, name in ipairs(missing) do print("  - " .. name) end
+  return false
 end
 
-function pulseTrig(ctl, label)
-  if not ctl then
-    debugMsg("pulseTrig: missing " .. tostring(label))
-    return
+function pulseTrig(name) -- fire Trigger control by name
+  Controls[name]:Trigger()
+end
+
+function pulseTrigAfter(name, delay) -- fire Trigger control after delay seconds
+  Timer.CallAfter(function() pulseTrig(name) end, delay)
+end
+
+function bindPadDigits() -- wire btnPad 0 (standalone) and btnPad 1..9 (array) to append digits
+  Controls['btnPad 0'].EventHandler = function()
+    if #chanBuffer < lenChMax then setChanBuffer(chanBuffer .. "0") end
   end
-  ctl:Trigger()
-end
-
-function pulseTrigAfter(ctl, delay, label)
-  Timer.CallAfter(function() pulseTrig(ctl, label) end, delay)
-end
-
-function bindPadDigits()
-  for d = 0, 9 do
+  for d = 1, 9 do
     local digit = tostring(d)
-    bindTrig(Controls["btnPad " .. d], function()
+    Controls["btnPad " .. d].EventHandler = function()
       if #chanBuffer < lenChMax then setChanBuffer(chanBuffer .. digit) end
-    end, "btnPad " .. d)
+    end
   end
 end
 
-function setChanBuffer(str)
+function setChanBuffer(str) -- update chanBuffer state and mirror it to txtChanBuffer
   chanBuffer = str
   Controls['txtChanBuffer'].String = chanBuffer
 end
 
-function submitLookup(keyType, value)
+function submitLookup(keyType, value) -- set txtQueryKey/txtQueryValue (Breakaway -> Name + destIPTV) and pulse pulseQueryReq after timerQuery
   destIPTV = keyType == "Breakaway" and "Breakaway" or destIPTV
   Controls['txtQueryKey'].String = (keyType == "Breakaway") and "Name" or keyType
   Controls['txtQueryValue'].String = value
@@ -89,44 +105,44 @@ function submitLookup(keyType, value)
     "lookup request dest=%s queryKey=%s queryValue=%s tv=%s",
     destIPTV, Controls['txtQueryKey'].String, value, tvCurrent
   ))
-  pulseTrigAfter(Controls.pulseQueryReq, timerQuery, "pulseQueryReq")
+  pulseTrigAfter("pulseQueryReq", timerQuery)
 end
 
-function refreshTvDisplay()
+function refreshTvDisplay() -- clear txtChanBuffer, sync txtClubChan, and pulse fbIPTV/fbHDMI for tvCurrent from chanByTV
   local row = chanByTV[tvCurrent]
   if not row then return end
   Controls['txtChanBuffer'].String = ""
   Controls['txtClubChan'].String = row[1] .. " - " .. row[2]
   local src = row[3]
-  if src == "IPTV" then pulseTrig(Controls['fbITPV'], "fbITPV")
-  elseif src == "HDMI" then pulseTrig(Controls.fbHDMI, "fbHDMI") end
+  if src == "IPTV" then pulseTrig("fbIPTV")
+  elseif src == "HDMI" then pulseTrig("fbHDMI") end
 end
 
-function selectWallSource(source)
+function selWallSource(source) -- switch wall TV (CWL/CWR) input to IPTV/HDMI via SelectTVInput + pulseChanEnter; ignore non-wall TVs or no-op
   local row = chanByTV[tvCurrent]
   if not row then
-    debugMsg("selectWallSource: unknown tvCurrent=" .. tostring(tvCurrent))
+    debugMsg("selWallSource: unknown tvCurrent=" .. tostring(tvCurrent))
     return
   end
   if not idWallTV[tvCurrent] then
-    debugMsg("selectWallSource: " .. tvCurrent .. " is not a wall TV; ignore " .. source)
+    debugMsg("selWallSource: " .. tvCurrent .. " is not a wall TV; ignore " .. source)
     return
   end
   if row[3] == source then
-    debugMsg(string.format("selectWallSource: %s already on %s", tvCurrent, source))
+    debugMsg(string.format("selWallSource: %s already on %s", tvCurrent, source))
     return
   end
   debugMsg(string.format(
-    "selectWallSource: %s %s -> %s (SelectTVInput %s)",
+    "selWallSource: %s %s -> %s (SelectTVInput %s)",
     tvCurrent, row[3], source, numTVInput[source]
   ))
   row[3] = source
   Controls['txtIPTVChan'].String = numTVInput[source]
   Controls['txtIPTVMethod'].String = "SelectTVInput"
-  pulseTrig(Controls['pulseChanEnter'], "pulseChanEnter")
+  pulseTrig("pulseChanEnter")
 end
 
-function onLookupGood()
+function onLookupGood() -- handle lookup result: flash "Not Available" on NaC; else update chanByTV/feedback and send SelectChannel or Breakaway
   debugMsg("lookup good pulse (dest=" .. destIPTV .. ", tv=" .. tvCurrent .. ")")
   if Controls['lookpupCh'].String == lookupNaC then
     debugMsg("lookup result: channel not available (NaC)")
@@ -137,7 +153,7 @@ function onLookupGood()
   local num = Controls['lookpupCh'].String
   local name = Controls['lookupName'].String
   local row = chanByTV[tvCurrent]
-  debugMsg(string.format("lookup result: chan=%s name=%s addr=%s", num, name, Controls.lookupAddr.String))
+  debugMsg(string.format("lookup result: chan=%s name=%s addr=%s", num, name, Controls['lookupAddr'].String))
   if destIPTV == "Tuner" then
     if row then
       debugMsg(string.format("tuner SelectChannel: tv=%s -> %s - %s", tvCurrent, num, name))
@@ -149,74 +165,85 @@ function onLookupGood()
     Controls['txtIPTVMethod'].String = "SelectChannel" --Set method
     Controls['txtIPTVChan'].String = num
     Controls['txtClubChan'].String = num .. " - " .. name
-    pulseTrig(Controls['pulseChanEnter'], "pulseChanEnter") --Send the real Enter Command to IPTV Controller
+    pulseTrig("pulseChanEnter") --Send the real Enter Command to IPTV Controller
   else
     debugMsg(string.format("breakaway feedback: %s - %s", num, name))
-    --[[Controls['txtMulticast'].String = udpProtocol..Controls.lookupAddr.String..portSuffix]]
+    --[[Controls['txtMulticast'].String = udpProtocol..Controls['lookupAddr'].String..portSuffix]]
     Controls['txtBreakawayFb'].String = num .. " - " .. name
     Controls['txtIPTVMethod'].String = "Breakaway"
     Controls['txtIPTVChan'].String = num
-    pulseTrig(Controls['pulseChanEnter'], "pulseChanEnter")
+    pulseTrig("pulseChanEnter")
   end
 end
 
 -------------------[ Event Handlers ]-------------------
 
-bindTrig(Controls['btnBackspace'], function()
+if not validateControls() then error(roomName .. " missing required controls (see list above)") end
+
+Controls['btnBackspace'].EventHandler = function() -- remove last character from chanBuffer
   local n = #chanBuffer
   setChanBuffer(n > 1 and string.sub(chanBuffer, 1, n - 1) or "")
-end, "btnBackspace")
+end
 
-bindTrig(Controls['btnClear'], function() setChanBuffer("") end, "btnClear")
+Controls['btnClear'].EventHandler = function()
+  setChanBuffer("")
+end
 
-bindTrig(Controls['btnEnter'], function()
+Controls['btnEnter'].EventHandler = function() -- lookup buffered channel number, or txtChanList name if buffer is empty
   destIPTV = "Tuner"
   if chanBuffer == "" then
-    submitLookup("Name", Controls.txtChanList.String)
+    submitLookup("Name", Controls['txtChanList'].String)
   else
     submitLookup("Chan", chanBuffer)
   end
   setChanBuffer("")
-end, "btnEnter")
+end
 
-bindTrig(Controls['btnChUp'], function()
+Controls['btnChUp'].EventHandler = function() -- send ChannelUp to IPTV controller
   Controls['txtIPTVMethod'].String = "ChannelUp"
-  pulseTrig(Controls['pulseChanEnter'], "pulseChanEnter")
-end, "btnChUp")
+  pulseTrig("pulseChanEnter")
+end
 
-bindTrig(Controls['btnChDn'], function()
+Controls['btnChDn'].EventHandler = function() -- send ChannelDown to IPTV controller
   Controls['txtIPTVMethod'].String = "ChannelDown"
-  pulseTrig(Controls['pulseChanEnter'], "pulseChanEnter")
-end, "btnChDn")
+  pulseTrig("pulseChanEnter")
+end
 
-Controls['txtTvCurrent'].EventHandler = function(ctl)
+Controls['txtTvCurrent'].EventHandler = function(ctl) -- switch active TV and refresh UCI channel/source feedback
   debugMsg("tvCurrent: " .. tostring(tvCurrent) .. " -> " .. ctl.String)
   tvCurrent = ctl.String
   refreshTvDisplay()
 end
 
-bindTrig(Controls['btnTVIPTV'], function() selectWallSource("IPTV") end, "btnTVIPTV")
-bindTrig(Controls['btnTVHDMI'], function() selectWallSource("HDMI") end, "btnTVHDMI")
+Controls['btnTVIPTV'].EventHandler = function()
+  selWallSource("IPTV")
+end
 
-Controls['txtClubBreakaway'].EventHandler = function(ctl)
+Controls['btnTVHDMI'].EventHandler = function()
+  selWallSource("HDMI")
+end
+
+Controls['txtClubBreakaway'].EventHandler = function(ctl) -- query breakaway audio channel by name
   destIPTV = "Breakaway"
   debugMsg("breakaway channel name=" .. ctl.String)
   submitLookup("Breakaway", ctl.String)
 end
 
-bindTrig(Controls['pinLookupGood'], onLookupGood, "pinLookupGood")
+Controls['pinLookupGood'].EventHandler = function()
+  onLookupGood()
+end
 
-Controls['valSnapshotPower'].EventHandler = function(ctl)
+Controls['valSnapshotPower'].EventHandler = function(ctl) -- on snapshot power change (~= 1), reset CWL/CWR source to IPTV and pulse fbIPTV
   if ctl.Value ~= 1 then
     debugMsg("power snapshot (Value=" .. tostring(ctl.Value) .. "): reset CWL/CWR source to IPTV")
     chanByTV.CWL[3], chanByTV.CWR[3] = "IPTV", "IPTV"
-    pulseTrig(Controls['fbITPV'], "fbITPV")
+    pulseTrig("fbIPTV")
   end
 end
 
 -------------------[ Always Run ]-------------------
 
-function funcInit()
+function funcInit() -- one-time: wire digit pads, read initial tvCurrent, clear text outputs, and enable MSR
   bindPadDigits()
   tvCurrent = Controls['txtTvCurrent'].String
   debugMsg("init tvCurrent=" .. tostring(tvCurrent))
