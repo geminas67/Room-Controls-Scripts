@@ -621,7 +621,7 @@ function funcInit() -- one-time: validate pins, presets, discovery, handler wiri
 
   Controls['selDefaultConfigs'].Choices = presetNames
   if Controls['selDefaultConfigs'].String == "" then Controls['selDefaultConfigs'].String = "Default" end
-  initConfigPresets()
+  initConfigPresets()  -- Fills defaultConfigs for every name in presetNames via buildPreset()
   
   roomName = "[" .. Controls['roomName'].String .. "]"
   debugMsg("=== Initialization Started ===" .. " Debug: " .. tostring(stateDebug) .. " Room Name: " .. roomName)
@@ -632,7 +632,7 @@ function funcInit() -- one-time: validate pins, presets, discovery, handler wiri
   Controls['txtMotionMode'].Choices = motionChoices
   forEach('typeGain', function(ctl) ctl.Choices = { "Mic", "Gain" } end)
 
-  updateConfigValues(Controls['selDefaultConfigs'].String)
+  updateConfigValues(Controls['selDefaultConfigs'].String) --syncs value controls after presets are built in initConfigPresets()
 
   setGainTypeAssignments()
   setcompCallSync()
@@ -642,7 +642,7 @@ function funcInit() -- one-time: validate pins, presets, discovery, handler wiri
   forEach('compGains',       function(_, i) setcompGain(i) end)
   forEach('devDisplays',     function(_, i) setcompDisplay(i) end)
 
-  if Controls['btnSystemOnOff'].Boolean then powerOn("funcInit()") else powerOff("funcInit()") end
+  if Controls['btnSystemOnOff'].Boolean then powerOn("funcInit()") else powerOff("funcInit()") end -- Powers on/off based on last-known system power state
   
   getStatus()
   debugMsg("Ready - " .. getGainCount() .. " gains")
