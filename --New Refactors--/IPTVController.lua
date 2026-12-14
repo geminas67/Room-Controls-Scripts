@@ -12,27 +12,15 @@
 
 -------------------[ Configuration ]-------------------
 
-numTVInput = { IPTV = "153", HDMI = "154" }
-idWallTV = { CWL = true, CWR = true }
-lenChMax = 2
-lookupNaC = "NaC"
-timerQuery, timerNaC = 0.1, 1.0
-
-requiredControls = {
-  "btnPad 0", -- zero key is separate; btnPad 1..9 are the array
-  "btnBackspace", "btnClear", "btnEnter", "btnChUp", "btnChDn",
-  "btnTVIPTV", "btnTVHDMI", "pinLookupGood",
-  "txtChanBuffer", "txtChanList", "txtClubChan", "txtClubBreakaway",
-  "txtQueryKey", "txtQueryValue", "txtIPTVMethod", "txtIPTVChan",
-  "txtTvCurrent", "txtMulticast", "txtBreakawayFb",
-  "lookpupCh", "lookupName", "lookupAddr",
-  "pulseQueryReq", "pulseChanEnter", "fbIPTV", "fbHDMI",
-  "valSnapshotPower", "setMSR",
-}
+numTVInput = { IPTV = "153", HDMI = "154" } -- table of TV input numbers by source
+idWallTV = { CWL = true, CWR = true }       -- table of wall TV booleans by name
+lenChMax = 2                                -- maximum channel number length
+lookupNaC = "NaC"                           -- not available channel name
+timerQuery, timerNaC = 0.1, 1.0             -- timer delays for lookup and not available flashes
 
 -------------------[ Constant Tables ]-------------------
 
-chanByTV = {
+chanByTV = { -- table of channel information by TV (CWL/CWR)
   CWL = { "", "", "IPTV" },
   CWR = { "", "", "IPTV" },
   CBL = { "", "" },
@@ -59,7 +47,17 @@ end
 
 function validateControls() -- ensure required script controls and btnPad array (1..9) exist
   local missing = {}
-  for _, name in ipairs(requiredControls) do
+  for _, name in ipairs({
+    "btnPad 0", -- zero key is separate; btnPad 1..9 are the array
+    "btnBackspace", "btnClear", "btnEnter", "btnChUp", "btnChDn",
+    "btnTVIPTV", "btnTVHDMI", "pinLookupGood",
+    "txtChanBuffer", "txtChanList", "txtClubChan", "txtClubBreakaway",
+    "txtQueryKey", "txtQueryValue", "txtIPTVMethod", "txtIPTVChan",
+    "txtTvCurrent", "txtMulticast", "txtBreakawayFb",
+    "lookpupCh", "lookupName", "lookupAddr",
+    "pulseQueryReq", "pulseChanEnter", "fbIPTV", "fbHDMI",
+    "valSnapshotPower", "setMSR",
+  }) do
     if not Controls[name] then table.insert(missing, name) end
   end
   for d = 1, 9 do
@@ -70,14 +68,6 @@ function validateControls() -- ensure required script controls and btnPad array 
   print("ERROR: " .. roomName .. " validation failed - Missing required controls:")
   for _, name in ipairs(missing) do print("  - " .. name) end
   return false
-end
-
-function pulseTrig(name) -- fire Trigger control by name
-  Controls[name]:Trigger()
-end
-
-function pulseTrigAfter(name, delay) -- fire Trigger control after delay seconds
-  Timer.CallAfter(function() pulseTrig(name) end, delay)
 end
 
 function bindPadDigits() -- wire btnPad 0 (standalone) and btnPad 1..9 (array) to append digits
@@ -105,7 +95,7 @@ function submitLookup(keyType, value) -- set txtQueryKey/txtQueryValue (Breakawa
     "lookup request dest=%s queryKey=%s queryValue=%s tv=%s",
     destIPTV, Controls['txtQueryKey'].String, value, tvCurrent
   ))
-  pulseTrigAfter("pulseQueryReq", timerQuery)
+  Timer.CallAfter(function() Controls["pulseQueryReq"]:Trigger() end, timerQuery)
 end
 
 function refreshTvDisplay() -- clear txtChanBuffer, sync txtClubChan, and pulse fbIPTV/fbHDMI for tvCurrent from chanByTV
@@ -113,9 +103,9 @@ function refreshTvDisplay() -- clear txtChanBuffer, sync txtClubChan, and pulse 
   if not row then return end
   Controls['txtChanBuffer'].String = ""
   Controls['txtClubChan'].String = row[1] .. " - " .. row[2]
-  local src = row[3]
-  if src == "IPTV" then pulseTrig("fbIPTV")
-  elseif src == "HDMI" then pulseTrig("fbHDMI") end
+  local src = row[3] -- source of the TV
+  if src == "IPTV" then Controls["fbIPTV"]:Trigger()
+  elseif src == "HDMI" then Controls["fbHDMI"]:Trigger() end
 end
 
 function selWallSource(source) -- switch wall TV (CWL/CWR) input to IPTV/HDMI via SelectTVInput + pulseChanEnter; ignore non-wall TVs or no-op
@@ -133,28 +123,28 @@ function selWallSource(source) -- switch wall TV (CWL/CWR) input to IPTV/HDMI vi
     return
   end
   debugMsg(string.format(
-    "selWallSource: %s %s -> %s (SelectTVInput %s)",
+  "selWallSource: %s %s -> %s (SelectTVInput %s)",
     tvCurrent, row[3], source, numTVInput[source]
   ))
   row[3] = source
   Controls['txtIPTVChan'].String = numTVInput[source]
   Controls['txtIPTVMethod'].String = "SelectTVInput"
-  pulseTrig("pulseChanEnter")
+  Controls["pulseChanEnter"]:Trigger()
 end
 
 function onLookupGood() -- handle lookup result: flash "Not Available" on NaC; else update chanByTV/feedback and send SelectChannel or Breakaway
   debugMsg("lookup good pulse (dest=" .. destIPTV .. ", tv=" .. tvCurrent .. ")")
-  if Controls['lookpupCh'].String == lookupNaC then
+  if Controls['lookpupCh'].String == lookupNaC then -- if the lookup result is not available, set the channel buffer to "Not Available" and flash it
     debugMsg("lookup result: channel not available (NaC)")
     Controls['txtChanBuffer'].String = "Not Available"
-    Timer.CallAfter(function() setChanBuffer("") end, timerNaC)
+    Timer.CallAfter(function() setChanBuffer("") end, timerNaC) -- clear the channel buffer after the timerNaC delay
     return
   end
-  local num = Controls['lookpupCh'].String
-  local name = Controls['lookupName'].String
-  local row = chanByTV[tvCurrent]
+  local num = Controls['lookpupCh'].String -- get the channel number from the lookup result
+  local name = Controls['lookupName'].String -- get the channel name from the lookup result
+  local row = chanByTV[tvCurrent] -- get the channel information from the chanByTV table
   debugMsg(string.format("lookup result: chan=%s name=%s addr=%s", num, name, Controls['lookupAddr'].String))
-  if destIPTV == "Tuner" then
+  if destIPTV == "Tuner" then -- if the destination is Tuner, update the channel information and send the SelectChannel command
     if row then
       debugMsg(string.format("tuner SelectChannel: tv=%s -> %s - %s", tvCurrent, num, name))
       row[1], row[2] = num, name
@@ -162,17 +152,17 @@ function onLookupGood() -- handle lookup result: flash "Not Available" on NaC; e
       debugMsg("lookup tuner path: no chanByTV row for tv=" .. tostring(tvCurrent) .. "; still sending tune")
     end
     Controls['txtChanBuffer'].String = ""
-    Controls['txtIPTVMethod'].String = "SelectChannel" --Set method
-    Controls['txtIPTVChan'].String = num
-    Controls['txtClubChan'].String = num .. " - " .. name
-    pulseTrig("pulseChanEnter") --Send the real Enter Command to IPTV Controller
+    Controls['txtIPTVMethod'].String = "SelectChannel" -- Set method to SelectChannel
+    Controls['txtIPTVChan'].String = num -- Set the channel number to the lookup result
+    Controls['txtClubChan'].String = num .. " - " .. name -- Set the club channel name to the lookup result
+    Controls["pulseChanEnter"]:Trigger() -- Send the real Enter Command to IPTV Controller
   else
     debugMsg(string.format("breakaway feedback: %s - %s", num, name))
     --[[Controls['txtMulticast'].String = udpProtocol..Controls['lookupAddr'].String..portSuffix]]
     Controls['txtBreakawayFb'].String = num .. " - " .. name
     Controls['txtIPTVMethod'].String = "Breakaway"
     Controls['txtIPTVChan'].String = num
-    pulseTrig("pulseChanEnter")
+    Controls["pulseChanEnter"]:Trigger()
   end
 end
 
@@ -201,12 +191,12 @@ end
 
 Controls['btnChUp'].EventHandler = function() -- send ChannelUp to IPTV controller
   Controls['txtIPTVMethod'].String = "ChannelUp"
-  pulseTrig("pulseChanEnter")
+  Controls["pulseChanEnter"]:Trigger()
 end
 
 Controls['btnChDn'].EventHandler = function() -- send ChannelDown to IPTV controller
   Controls['txtIPTVMethod'].String = "ChannelDown"
-  pulseTrig("pulseChanEnter")
+  Controls["pulseChanEnter"]:Trigger()
 end
 
 Controls['txtTvCurrent'].EventHandler = function(ctl) -- switch active TV and refresh UCI channel/source feedback
@@ -237,7 +227,7 @@ Controls['valSnapshotPower'].EventHandler = function(ctl) -- on snapshot power c
   if ctl.Value ~= 1 then
     debugMsg("power snapshot (Value=" .. tostring(ctl.Value) .. "): reset CWL/CWR source to IPTV")
     chanByTV.CWL[3], chanByTV.CWR[3] = "IPTV", "IPTV"
-    pulseTrig("fbIPTV")
+    Controls["fbIPTV"]:Trigger()
   end
 end
 
