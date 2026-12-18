@@ -8,14 +8,14 @@
 ]]
 
 -------------------[ Component References ]-------------------
-local components = {
+components = {
     compDisplayControlsMain = Component.New('compDisplayControlsMain'),
     devDecoder29 = Component.New('devDecoder29'),
     devDecoder30 = Component.New('devDecoder30')
 }
 
 -------------------[ Configuration ]-------------------
-local displayConfig = {
+displayConfig = {
     {
         ledControlName = 'ledDisplayPower 2',
         decoder = 'devDecoder29',
@@ -29,17 +29,17 @@ local displayConfig = {
 }
 
 -------------------[ Control References ]-------------------
-local controls = {
+controls = {
     -- Controls accessed via components
 }
 
 -------------------[ Utility Functions ]-------------------
-local function bind(ctrl, handler)
+function bind(ctrl, handler)
     if ctrl and handler then ctrl.EventHandler = handler end
 end
 
 -------------------[ Control Validation ]-------------------
-local function validateDecoder(decoderName, missing)
+function validateDecoder(decoderName, missing)
     local decoder = components[decoderName]
     if not decoder then
         table.insert(missing, decoderName .. " component")
@@ -54,7 +54,7 @@ local function validateDecoder(decoderName, missing)
     end
 end
 
-local function validateControls()
+function validateControls()
     local missing = {}
     
     -- Validate display controls component
@@ -85,12 +85,12 @@ local function validateControls()
 end
 
 -------------------[ Control Normalization ]-------------------
-local function normalizeControlArrays()
+function normalizeControlArrays()
     -- No arrays to normalize in this script
 end
 
 -------------------[ Core Logic ]-------------------
-local function sendCecCommand(decoder, powerOn)
+function sendCecCommand(decoder, powerOn)
     if not decoder then return end
     
     local cecCmd = powerOn and decoder['CecOn'] or decoder['CecOff']
@@ -103,7 +103,7 @@ local function sendCecCommand(decoder, powerOn)
 end
 
 -------------------[ Event Handlers ]-------------------
-local function createDisplayPowerHandler(config)
+function createDisplayPowerHandler(config)
     return function()
         local ledControl = components.compDisplayControlsMain[config.ledControlName]
         if not ledControl then return end
@@ -115,7 +115,7 @@ local function createDisplayPowerHandler(config)
 end
 
 -------------------[ Initialization ]-------------------
-local function registerEventHandlers()
+function registerEventHandlers()
     -- Bind LED power controls from configuration
     for _, config in ipairs(displayConfig) do
         local ledControl = components.compDisplayControlsMain[config.ledControlName]
@@ -124,7 +124,7 @@ local function registerEventHandlers()
     end
 end
 
-local function funcInit()
+function funcInit()
     if not validateControls() then
         print("ERROR: DisplayController failed to initialize - validation failed")
         return
