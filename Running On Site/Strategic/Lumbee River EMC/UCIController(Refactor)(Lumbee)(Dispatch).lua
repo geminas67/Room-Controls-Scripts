@@ -1460,7 +1460,7 @@ function UCIController:cleanup()
 end
 
 ------------------[ Factory Function ]----------------------
-local function createUCIController(targetPageName, defaultRoutingLayer, defaultActiveLayer, hiddenNavIndices)
+function createUCIController(targetPageName, defaultRoutingLayer, defaultActiveLayer, hiddenNavIndices)
     -- Guard clause - validate input parameters
     if not targetPageName or targetPageName == "" then
         print("ERROR: UCI Factory - Invalid or missing target page name")
@@ -1543,25 +1543,3 @@ else
     print("ERROR: UCIController NOT created.")
 end
 
-------------------[ Public API ]-----------------------------
---[[
-Public API:
-    myUCI:btnNavEventHandler(layerIndex)
-    myUCI:cleanup()
-    myUCI:startSyncTimer()
-    myUCI:stopSyncTimer()
-    myUCI.videoSwitcherModule:switchToInput(inputNumber, uciButton)
-    myUCI.roomAutomationModule:powerOn()
-    myUCI.roomAutomationModule:powerOff()
-    myUCI.roomAutomationModule:syncRoomControlsState()
-    myUCI.progressModule:startLoadingBar(isPoweringOn)
-
-Event-Driven Synchronization:
-    - Automatic monitoring of SystemAutomationController ledSystemPower status (1s interval)
-    - Uses ledSystemPower as authoritative status indicator (not btnSystemOnOff)
-    - Sets btnSystemOnOff to trigger power changes (control)
-    - Monitors ledSystemPower to detect actual system state changes (status)
-    - Updates UCI layers and progress bar when power state changes externally
-    - Prevents double-triggering of automation logic
-    - Can be manually invoked via myUCI.roomAutomationModule:syncRoomControlsState()
-]]

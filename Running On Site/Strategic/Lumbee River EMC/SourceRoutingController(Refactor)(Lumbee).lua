@@ -614,26 +614,3 @@ if mySourceRoutingController then
 else
     print("ERROR: Source Routing Controller NOT created")
 end
-
--------------------[ Public API ]-------------------
---[[
-Public API:
-    -- Output mute controls
-    mySourceRoutingController.sourceRoutingModule:muteMixer(components.rmAMixer)
-    mySourceRoutingController.sourceRoutingModule:unmuteMixer(components.rmBMixer)
-    mySourceRoutingController.sourceRoutingModule:muteAllRooms()
-    mySourceRoutingController.sourceRoutingModule:unmuteAllRooms()
-    
-    -- Output state management
-    mySourceRoutingController:updateOutputMuteStates()
-    
-    -- State queries
-    local isCombined = mySourceRoutingController.stateModule:isCombined()
-    local isDivided = mySourceRoutingController.stateModule:isRoomDivided()
-    local isAReady = mySourceRoutingController.stateModule:isRoomReady("RmA")
-    local isBPowered = mySourceRoutingController.stateModule:isRoomPoweredOn("RmB")
-    
-    -- Cleanup
-    mySourceRoutingController:cleanup()
-]]
-

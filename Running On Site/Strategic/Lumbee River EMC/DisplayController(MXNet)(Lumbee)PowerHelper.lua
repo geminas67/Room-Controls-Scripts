@@ -8,7 +8,7 @@
 ]]
 
 -------------------[ Component References ]-------------------
-local components = {
+components = {
     selBoardroomPowerState = Component.New('BDRM Power State_SEL'),
     compDisplayControlsDec28 = Component.New('compDisplayControlsDec28'),
     compDisplayControlsDec29 = Component.New('compDisplayControlsDec29'),
@@ -16,26 +16,26 @@ local components = {
 }
 
 -------------------[ Control References ]-------------------
-local controls = {
+controls = {
     btnDisplayPowerOffOn = Controls.btnDisplayPowerOffOn
 }
 
 -------------------[ Utility Functions ]-------------------
-local function isArr(t)
+function isArr(t)
     return type(t) == "table" and t[1] ~= nil
 end
 
-local function setProp(ctrl, prop, val)
+function setProp(ctrl, prop, val)
     if not ctrl or ctrl[prop] == val then return false end
     ctrl[prop] = val
     return true
 end
 
-local function bind(ctrl, handler)
+function bind(ctrl, handler)
     if ctrl and handler then ctrl.EventHandler = handler end
 end
 
-local function bindArray(ctrls, handler)
+function bindArray(ctrls, handler)
     if not ctrls then return end
     local array = isArr(ctrls) and ctrls or { ctrls }
     for i, ctrl in ipairs(array) do 
@@ -44,16 +44,13 @@ local function bindArray(ctrls, handler)
 end
 
 -------------------[ Control Validation ]-------------------
-local function validateControls()
+function validateControls()
     local missing = {}
-    
-    -- Validate controls
-    if not controls.btnDisplayPowerOffOn then
+    if not controls.btnDisplayPowerOffOn then -- Validate controls
         table.insert(missing, "btnDisplayPowerOffOn")
     end
     
-    -- Validate components
-    if not components.selBoardroomPowerState then
+    if not components.selBoardroomPowerState then -- Validate components
         table.insert(missing, "selBoardroomPowerState component")
     end
     
@@ -70,20 +67,20 @@ local function validateControls()
 end
 
 -------------------[ Control Normalization ]-------------------
-local function normalizeControlArrays()
+function normalizeControlArrays()
     if controls.btnDisplayPowerOffOn and not isArr(controls.btnDisplayPowerOffOn) then
         controls.btnDisplayPowerOffOn = { controls.btnDisplayPowerOffOn }
     end
 end
 
 -------------------[ Core Logic ]-------------------
-local displayComponents = {
+displayComponents = {
     components.compDisplayControlsDec28,
     components.compDisplayControlsDec29,
     components.compDisplayControlsDec30
 }
 
-local function applyPowerState(index)
+function applyPowerState(index)
     local buttonArray = controls.btnDisplayPowerOffOn
     if not buttonArray then return end
     
@@ -104,11 +101,11 @@ local function applyPowerState(index)
 end
 
 -------------------[ Event Handlers ]-------------------
-local function handlePowerButtonPress(index)
+function handlePowerButtonPress(index)
     applyPowerState(index)
 end
 
-local function handleSelectorChange()
+function handleSelectorChange() -- Sync with room power selector state
     -- Sync with room power selector state
     if components.selBoardroomPowerState['selector.1'].Boolean then
         applyPowerState(2)  -- Power On
@@ -118,15 +115,13 @@ local function handleSelectorChange()
 end
 
 -------------------[ Initialization ]-------------------
-local function registerEventHandlers()
-    -- Bind power button array
-    bindArray(controls.btnDisplayPowerOffOn, handlePowerButtonPress)
-    
+function registerEventHandlers() -- Bind power button array
+    bindArray(controls.btnDisplayPowerOffOn, handlePowerButtonPress)    
     -- Bind room power selector
     bind(components.selBoardroomPowerState['selector'], handleSelectorChange)
 end
 
-local function funcInit()
+function funcInit()
     if not validateControls() then
         print("ERROR: DisplayController failed to initialize - validation failed")
         return
