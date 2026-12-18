@@ -8,14 +8,14 @@
 ]]
 
 -------------------[ Control References ]-------------------
-local camPresets = Component.New('camPresetsControls')
-local uciA = Component.New('uciControllerRmA')
-local uciB = Component.New('uciControllerRmB')
-local divSpace = Component.New('compDivisibleSpaceControls')
+camPresets = Component.New('camPresetsControls')
+uciA = Component.New('uciControllerRmA')
+uciB = Component.New('uciControllerRmB')
+divSpace = Component.New('compDivisibleSpaceControls')
 
-local numPresets = 6
+numPresets = 6 -- Number of presets
 
-local function anyLedSaved(comp, namePrefix)
+function anyLedSaved(comp, namePrefix)
   for i = 1, numPresets do
     if comp[namePrefix .. i].Boolean then return true end
   end
