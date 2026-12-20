@@ -27,6 +27,7 @@ outputConfigs = {
 
 divCompName = "compDivisibleSpaceControls"
 btnRoomMode = "btnRoomMode 1"
+-- btnRoomMode 1.Boolean true = divided; false = combined. Default inputs when divided:
 
 -------------------[ Constant Tables ]-------------------
 

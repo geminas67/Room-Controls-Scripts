@@ -1,0 +1,136 @@
+--[[
+  MP-M80 Zone Control
+  Author: Nikolas Smith, Q-SYS
+  Date: 2026-12-19
+  Version: 1.0
+  Firmware requirement: MP-M firmware 1.1.11030+ (API); Q-SYS Designer 10.4+
+  Purpose: Control MP-M zone volume/source and scenes over TCP 17999
+  Link: https://www.qsys.com/resource-files/productresources/mix/mp-m_series/q_mix_mpm_controlprotocol_refguide.pdf
+]]--
+
+-------------------[ Configuration ]-------------------
+portM80        = 17999
+numZones       = Controls['numZones'].Value -- 8 zones default
+secsReconnect  = 5
+secsResync     = 60
+
+-------------------[ Constant Tables ]-------------------
+-- None required; zone state is read from Controls['knbVolume'] / Controls['knbSource'].
+
+-------------------[ Constants ]-------------------
+stateDebug     = false
+stateUpdating  = false   -- pushed value can't be read back from a control. It stops a pushed value from echoing back to the mixer as a new command.
+sock           = TcpSocket.New()
+sock.ReconnectTimeout = secsReconnect
+tmrResync      = Timer.New()
+
+-------------------[ Functions ]-------------------
+
+-------------------[ Debug ]-------------------
+function debugMsg(msg)
+  if stateDebug then print("[MP-M] " .. tostring(msg)) end
+end
+
+-------------------[ Comms ]-------------------
+function send(str)
+  if sock.IsConnected then
+    debugMsg("TX: " .. str)
+    sock:Write(str .. "\n")
+  end
+end
+
+function poll()
+  for z = 1, numZones do
+    send("cg zone" .. z .. " volume")
+    send("cg zone" .. z .. " source")
+  end
+end
+
+function login()
+  send('cv global pw "' .. Controls['Password'].String .. '"')
+  send("cv global auto 1")
+  poll()
+end
+
+function openSocket()
+  Controls['txtStatus'].String = "Connecting"
+  sock:Connect(Controls['numIPAddr'].String, portM80)
+end
+
+-------------------[ Feedback ]-------------------
+function setZoneFeedback(zone, param, val)
+  local ctl = Controls[param][zone]
+  if ctl.Value ~= val then
+    stateUpdating = true
+    ctl.Value = val
+    stateUpdating = false
+  end
+end
+
+function parseLine(line)
+  debugMsg("RX: " .. line)
+  local zone, param, val = line:lower():match("^cv zone(%d) (%a+) (%d+)")
+  zone, val = tonumber(zone), tonumber(val)
+
+  if zone and zone >= 1 and zone <= numZones then
+    if param == "volume" then
+      setZoneFeedback(zone, "knbVolume", val)
+    elseif param == "source" then
+      setZoneFeedback(zone, "knbSource", val)
+    end
+  elseif line:lower() == "nak" then
+    Controls['txtStatus'].String = "NAK received"
+  end
+end
+
+-------------------[ Event Handlers ]-------------------
+sock.EventHandler = function(_, evt, err)
+  if evt == TcpSocket.Events.Connected then
+    Controls['txtStatus'].String = "Connected"
+    login()
+  elseif evt == TcpSocket.Events.Data then
+    local line = sock:ReadLine(TcpSocket.EOL.Any)
+    while line do
+      if #line > 0 then parseLine(line) end
+      line = sock:ReadLine(TcpSocket.EOL.Any)
+    end
+  elseif evt == TcpSocket.Events.Closed
+      or evt == TcpSocket.Events.Error
+      or evt == TcpSocket.Events.Timeout then
+    Controls['txtStatus'].String = "Disconnected: " .. tostring(err)
+  end
+end
+
+for z = 1, numZones do
+  Controls['knbVolume'][z].EventHandler = function(ctl)
+    if not stateUpdating then
+      send(("cv zone%d volume %d"):format(z, math.floor(ctl.Value + 0.5)))
+    end
+  end
+  Controls['knbSource'][z].EventHandler = function(ctl)
+    if not stateUpdating then
+      send(("cv zone%d source %d"):format(z, math.floor(ctl.Value + 0.5)))
+    end
+  end
+end
+
+Controls['btnSceneRecall'].EventHandler = function() -- trigger button  
+  send('cv global scene "' .. Controls['SceneName'].String .. '"')
+end
+
+Controls['btnConnect'].EventHandler = function(ctl) -- toggle button  
+  if ctl.Boolean then openSocket() else sock:Disconnect() end
+end
+
+tmrResync.EventHandler = function()
+  if sock.IsConnected then poll() end  -- catches missed pushes; meters never push
+end
+
+-------------------[ Always Run ]-------------------
+function funcInit()
+  Controls['txtStatus'].String = "Idle"
+  tmrResync:Start(secsResync)
+  if Controls['btnConnect'].Boolean then openSocket() end
+end
+
+funcInit()
