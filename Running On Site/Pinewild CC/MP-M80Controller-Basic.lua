@@ -66,15 +66,14 @@ sock.EventHandler = function(_, evt, err)
 end
 
 for z = 1, ZONES do
-  Controls['knbVolume'][z].EventHandler = function(c)
+  Controls['knbVolume'][z].EventHandler = function(vol)
     if not updating then 
-      send(("cv zone%d volume %d"):format(z, math.floor(c.Value + 0.5))) 
+      send(("cv zone%d volume %d"):format(z, math.floor(vol.Value + 0.5))) 
       end
   end
-  Controls['knbSource'][z].EventHandler = function(c)
+  Controls['knbSource'][z].EventHandler = function(src)
     if not updating then 
-      send(("cv zone%d source %d"):format(z, math.floor(c.Value + 0.5))) 
-      Controls['knbSource'][z].String = Controls['knbSource'][z].String .. " (" .. c.Value .. ")"
+      send(("cv zone%d source %d"):format(z, math.floor(src.Value + 0.5))) 
     end
   end
 end
@@ -83,8 +82,8 @@ Controls['btnSceneRecall'].EventHandler = function() -- trigger button
   send('cv global scene "' .. Controls.SceneName.String .. '"')
 end
 
-Controls['btnConnect'].EventHandler = function(c) --toggle button
-  if c.Boolean then open() else sock:Disconnect() end
+Controls['btnConnect'].EventHandler = function(btn) --toggle button
+  if btn.Boolean then open() else sock:Disconnect() end
 end
 
 -- Meters don't push, and a quiet resync catches any missed updates
