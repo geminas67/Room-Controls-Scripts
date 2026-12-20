@@ -84,7 +84,7 @@ for z = 1, numZones do
 end
 
 Controls['btnSceneRecall'].EventHandler = function() -- trigger button
-  send('cv global scene "' .. Controls.SceneName.String .. '"')
+  send('cv global scene "' .. Controls['txtSceneName'].String .. '"')
 end
 
 Controls['btnConnect'].EventHandler = function(btn) --toggle button
