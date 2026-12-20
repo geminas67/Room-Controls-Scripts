@@ -47,7 +47,7 @@ function poll()
 end
 
 function login()
-  send('cv global pw "' .. Controls['Password'].String .. '"')
+  send('cv global pw "' .. Controls['txtPassword'].String .. '"')
   send("cv global auto 1")
   poll()
 end
@@ -102,24 +102,24 @@ sock.EventHandler = function(_, evt, err)
 end
 
 for z = 1, numZones do
-  Controls['knbVolume'][z].EventHandler = function(ctl)
+  Controls['knbVolume'][z].EventHandler = function(vol)
     if not stateUpdating then
-      send(("cv zone%d volume %d"):format(z, math.floor(ctl.Value + 0.5)))
+      send(("cv zone%d volume %d"):format(z, math.floor(vol.Value + 0.5)))
     end
   end
-  Controls['knbSource'][z].EventHandler = function(ctl)
+  Controls['knbSource'][z].EventHandler = function(src)
     if not stateUpdating then
-      send(("cv zone%d source %d"):format(z, math.floor(ctl.Value + 0.5)))
+      send(("cv zone%d source %d"):format(z, math.floor(src.Value + 0.5)))
     end
   end
 end
 
 Controls['btnSceneRecall'].EventHandler = function() -- trigger button  
-  send('cv global scene "' .. Controls['SceneName'].String .. '"')
+  send('cv global scene "' .. Controls['txtSceneName'].String .. '"')
 end
 
-Controls['btnConnect'].EventHandler = function(ctl) -- toggle button  
-  if ctl.Boolean then openSocket() else sock:Disconnect() end
+Controls['btnConnect'].EventHandler = function(btn) -- toggle button  
+  if btn.Boolean then openSocket() else sock:Disconnect() end
 end
 
 tmrResync.EventHandler = function()
