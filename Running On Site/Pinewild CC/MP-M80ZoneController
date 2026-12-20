@@ -10,7 +10,7 @@
 
 -------------------[ Configuration ]-------------------
 portM80        = 17999
-numZones       = Controls['numZones'].Value -- 8 zones default
+numZones       = 8
 secsReconnect  = 5
 secsResync     = 60
 
