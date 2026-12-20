@@ -9,9 +9,10 @@
 ]]--
 
 -------------------[ Configuration ]-------------------
-PORT = 17999
-ZONES = 8
-sock = TcpSocket.New()
+portM80         = 17999
+numZones        = 8
+secsResync      = 60
+sock            = TcpSocket.New()
 sock.ReconnectTimeout = 5
 updating = false --pushed value can't be read back from a control. It stops a pushed value from echoing back to the mixer as a new command.
 
@@ -21,10 +22,16 @@ function send(str)
 end
 
 function poll()
-  for z = 1, ZONES do
+  for z = 1, numZones do
     send("cg zone" .. z .. " volume")
     send("cg zone" .. z .. " source")
   end
+end
+
+function login()
+  send('cv global pw "' .. Controls['txtPassword'].String .. '"')
+  send("cv global auto 1")
+  poll()
 end
 
 function parse(line)
@@ -42,16 +49,14 @@ end
 
 function open()
   Controls['txtStatus'].String = "Connecting"
-  sock:Connect(Controls['numIPAddr'].String, PORT)
+  sock:Connect(Controls['numIPAddr'].String, portM80)
 end
 
 -------------------[ Event Handlers ]-------------------
 sock.EventHandler = function(_, evt, err)
   if evt == TcpSocket.Events.Connected then
     Controls['txtStatus'].String = "Connected"
-    send('cv global pw "' .. Controls['txtPassword'].String .. '"')
-    send("cv global auto 1")
-    poll()
+    login()
   elseif evt == TcpSocket.Events.Data then
     local line = sock:ReadLine(TcpSocket.EOL.Any)
     while line do
@@ -65,7 +70,7 @@ sock.EventHandler = function(_, evt, err)
   end
 end
 
-for z = 1, ZONES do
+for z = 1, numZones do
   Controls['knbVolume'][z].EventHandler = function(vol)
     if not updating then 
       send(("cv zone%d volume %d"):format(z, math.floor(vol.Value + 0.5))) 
