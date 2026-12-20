@@ -25,8 +25,8 @@ outputConfigs = {
     { output = 4, controlName = "output.4", buttons = Controls.btnOut04, label = "Room B Out 2" },
 }
 
-divCompName = "compDivisibleSpaceControls"
-btnRoomMode = "btnRoomMode 1"
+compDivSpace = "compDivisibleSpaceControls"
+btnDivide    = "btnRoomMode 1"
 -- btnRoomMode 1.Boolean true = divided; false = combined. Default inputs when divided:
 
 -------------------[ Constant Tables ]-------------------
@@ -250,14 +250,14 @@ end
 
 function cleanupDivSpaceHandlers()
     if not compDivSpaceControls then return end
-    local btn = compDivSpaceControls[btnRoomMode]
+    local btn = compDivSpaceControls[btnDivide]
     if btn then btn.EventHandler = nil end
 end
 
 function setcompDivSpaceControls()
     cleanupDivSpaceHandlers()
 
-    local ok, comp = pcall(function() return Component.New(divCompName) end)
+    local ok, comp = pcall(function() return Component.New(compDivSpace) end)
     if not ok or not comp then
         debugMsg("DivisibleSpaceControls not found (feature disabled)")
         compDivSpaceControls = nil
@@ -268,7 +268,7 @@ function setcompDivSpaceControls()
     compDivSpaceControls = comp
     debugMsg("DivisibleSpaceControls connected")
 
-    local btnMode = comp[btnRoomMode]
+    local btnMode = comp[btnDivide]
     if btnMode then
         btnMode.EventHandler = function(ctl)
             stateCombined = not ctl.Boolean
@@ -281,7 +281,7 @@ function setcompDivSpaceControls()
         stateCombined = not btnMode.Boolean
         debugMsg("Initial room state: " .. (stateCombined and "Combined" or "Separated"))
     else
-        debugMsg("Warning: " .. btnRoomMode .. " not found")
+        debugMsg("Warning: " .. btnDivide .. " not found")
     end
 end
 
