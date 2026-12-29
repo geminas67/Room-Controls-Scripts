@@ -41,15 +41,16 @@ end
 
 function poll()
   for z = 1, numZones do
-    send("cg zone" .. z .. " volume")
-    send("cg zone" .. z .. " source")
+    send("cg zone" .. z .. " volume") -- get zone volume
+    send("cg zone" .. z .. " source") -- get zone source
   end
 end
 
 function login()
-  send('cv global pw "' .. Controls['txtPassword'].String .. '"')
-  send("cv global auto 1")
-  poll()
+  send('cv global pw "' .. Controls['txtPassword'].String .. '"') -- set password
+  send("cv global auto 1") -- enable auto-scene recall
+  send("cg global scenelist") -- get list of scenes
+  poll() -- poll zone volume and source
 end
 
 function openSocket()
@@ -67,8 +68,31 @@ function setZoneFeedback(zone, param, val)
   end
 end
 
+-------------------[ Scenes ]-------------------
+function parseScene(line)
+  local list = line:match('^cv global scenelist "(.-)"') -- get list of scenes (after login)
+  if list then
+    local names = {}
+    for name in list:gmatch("[^,]+") do table.insert(names, name) end
+    Controls['cmbScene'].Choices = names -- set scene choices
+    debugMsg("Scenes: " .. list)
+    return true
+  end
+
+  local active = line:match('^cv global scene "(.-)"') -- get active scene (after recall)
+  if active then
+    debugMsg("Scene recalled: " .. active)
+    if Controls['cmbScene'].String ~= active then -- set active scene
+      Controls['cmbScene'].String = active
+    end
+    return true
+  end
+end
+
+
 function parseLine(line)
   debugMsg("RX: " .. line)
+  if parseScene(line) then return end
   local zone, param, val = line:lower():match("^cv zone(%d) (%a+) (%d+)")
   zone, val = tonumber(zone), tonumber(val)
 
@@ -102,12 +126,12 @@ sock.EventHandler = function(_, evt, err)
 end
 
 for z = 1, numZones do
-  Controls['knbVolume'][z].EventHandler = function(vol)
+  Controls['knbVolume'][z].EventHandler = function(vol) -- set zone volume
     if not stateUpdating then
       send(("cv zone%d volume %d"):format(z, math.floor(vol.Value + 0.5)))
     end
   end
-  Controls['knbSource'][z].EventHandler = function(src)
+  Controls['knbSource'][z].EventHandler = function(src) -- set zone source
     if not stateUpdating then
       send(("cv zone%d source %d"):format(z, math.floor(src.Value + 0.5)))
     end
@@ -115,7 +139,7 @@ for z = 1, numZones do
 end
 
 Controls['btnSceneRecall'].EventHandler = function() -- trigger button  
-  send('cv global scene "' .. Controls['txtSceneName'].String .. '"')
+  send('cv global scene "' .. Controls['cmbScene'].String .. '"')
 end
 
 Controls['btnConnect'].EventHandler = function(btn) -- toggle button  
