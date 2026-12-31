@@ -44,7 +44,7 @@ function debugMsg(str)
   if stateDebug then print("[" .. roomName .. "] " .. str) end
 end
 
-function validateControls()
+function validateControls() -- validate the controls and set the status text
   local missing = {}
   for _, name in ipairs({ "compAudioRouter", "compRoomControls", "btnSource",
     "defaultInput", "routerOutput", "silentInput", "txtStatus" }) do
@@ -55,26 +55,23 @@ function validateControls()
   return false
 end
 
--- "Input 3" -> 3
-function parseInput(ctl)
+function parseInput(ctl) -- parse the input number from the input selector's string, "Input 3" -> 3
   return tonumber(ctl.String:match("^Input (%d+)$"))
 end
 
--- read the default/silent combo boxes; false if either is unusable
-function readInputSelections()
+function readInputSelections() -- read the default/silent combo boxes; false if either is unusable
   defaultInput = parseInput(Controls['defaultInput'])
   silentInput = parseInput(Controls['silentInput'])
   return defaultInput ~= nil and silentInput ~= nil
 end
 
--- the silent input never counts as a source worth restoring
-function rememberInput(input)
+function rememberInput(input) -- remember the last non-silent input
   if input ~= silentInput then lastInput = input end
 end
 
 -------------------[ Status ]-------------------
 
-function getStatus()
+function getStatus() -- set the status text based on the component validity
   for name, invalid in pairs(compInvalid) do
     if invalid then
       Controls['txtStatus'].String = "Invalid: " .. name
@@ -86,8 +83,7 @@ function getStatus()
   Controls['txtStatus'].Value = 0
 end
 
--- bind the component named in a selector; returns nil when cleared or invalid
-function setComp(ctl, componentType)
+function setComp(ctl, componentType) -- bind the component named in a selector; returns nil when cleared or invalid
   local name = ctl.String
   if name == "" or name == strClear then
     ctl.String = ""
@@ -110,28 +106,23 @@ end
 
 -------------------[ Discovery ]-------------------
 
--- sort, add [Clear], and load a selector's choices
-function fillChoices(ctl, names)
+function fillChoices(ctl, names) -- sort, add [Clear], and load a selector's choices
   table.sort(names)
   table.insert(names, strClear)
   ctl.Choices = names
 end
 
-function getComponentNames()
+function getComponentNames() -- discover select.N outputs and the selected output's input range at runtime
   local routers, rooms = {}, {}
   for _, comp in pairs(Component.GetComponents()) do
-    if comp.Type == componentTypes.audioRouter then
-      table.insert(routers, comp.Name)
-    elseif comp.Type == componentTypes.roomControls and comp.Name:match(matchRmCtlName) then
-      table.insert(rooms, comp.Name)
-    end
+    if comp.Type == componentTypes.audioRouter then table.insert(routers, comp.Name) end
+    if comp.Type == componentTypes.roomControls and comp.Name:match(matchRmCtlName) then table.insert(rooms, comp.Name) end
   end
-  fillChoices(Controls['compAudioRouter'], routers)
+  fillChoices(Controls['compAudioRouter'], routers) 
   fillChoices(Controls['compRoomControls'], rooms)
 end
 
--- load choices, keeping the current selection if it still exists
-function setChoices(ctl, choices, fallback)
+function setChoices(ctl, choices, fallback) -- load choices, keeping the current selection if it still exists
   local selected = ctl.String
   ctl.Choices = choices
   for _, choice in ipairs(choices) do
@@ -140,8 +131,7 @@ function setChoices(ctl, choices, fallback)
   ctl.String = fallback or ""
 end
 
--- discover select.N outputs and the selected output's input range at runtime
-function getRouterChoices()
+function getRouterChoices() -- discover select.N outputs and the selected output's input range at runtime and set the choices
   local outputs, inputs = {}, {}
   for _, ctl in ipairs(Component.GetControls(compAudioRouter)) do
     if ctl.Name:match("^select%.%d+$") then table.insert(outputs, ctl.Name) end
@@ -176,8 +166,7 @@ function syncSourceButtons(input)
   for i, btn in ipairs(Controls['btnSource']) do btn.Boolean = (i == input) end
 end
 
--- route one input to the selected output; only the silent input is allowed during a fire alarm
-function setRoute(input, source)
+function setRoute(input, source) -- route one input to the selected output; only the silent input is allowed during a fire alarm
   if not ctlRouterSelect then return end
   local outOfRange = not input or input < inputMin or input > inputMax
   local blocked = not outOfRange and input ~= silentInput and isFireAlarm()
@@ -200,8 +189,7 @@ function clearRouterSelect()
   ctlRouterSelect = nil
 end
 
--- router select -> source buttons (covers routes changed outside this script)
-function bindRouterSelect()
+function bindRouterSelect() -- router select -> source buttons (covers routes changed outside this script)
   ctlRouterSelect = compAudioRouter[routerOutput]
   ctlRouterSelect.EventHandler = function(ctl)
     rememberInput(ctl.Value)
@@ -211,8 +199,7 @@ function bindRouterSelect()
   syncSourceButtons(ctlRouterSelect.Value)
 end
 
--- refreshChoices: rebuild output/input lists (router or output changed); otherwise just reread selections
-function applyRouterConfig(refreshChoices)
+function applyRouterConfig(refreshChoices) -- rebind the router select and source buttons when the router output or default/silent input changes
   clearRouterSelect()
   local ok = true
   if compAudioRouter ~= nil then
@@ -223,7 +210,7 @@ function applyRouterConfig(refreshChoices)
   getStatus()
 end
 
-function setcompAudioRouter()
+function setcompAudioRouter() -- set the router output and default/silent input choices
   routerOutput, defaultInput, silentInput, inputMin, inputMax, lastInput = nil, nil, nil, nil, nil, nil
   compAudioRouter = setComp(Controls['compAudioRouter'], "Audio Router")
   syncSourceButtons(nil)
@@ -232,12 +219,10 @@ end
 
 -- room-controls pins this script listens to (either may be missing on a given automation script)
 roomControlHandlers = {
-  ledSystemPower = function(ctl)
-    -- power on -> default input, power off -> silent input
+  ledSystemPower = function(ctl) -- power on -> default input, power off -> silent input
     setRoute(ctl.Boolean and defaultInput or silentInput, "System Power")
   end,
-  ledFireAlarm = function(ctl)
-    -- alarm -> silent input; clear -> restore last source only if the system is on
+  ledFireAlarm = function(ctl) -- alarm -> silent input; clear -> restore last source only if the system is on
     local power = compRoomControls['ledSystemPower']
     if ctl.Boolean then
       setRoute(silentInput, "Fire Alarm (active)")
@@ -247,7 +232,7 @@ roomControlHandlers = {
   end,
 }
 
-function bindRoomControls(attach)
+function bindRoomControls(attach) -- attach or release the room script's event handlers
   if compRoomControls == nil then return end
   for name, handler in pairs(roomControlHandlers) do
     local pin = compRoomControls[name]
@@ -255,7 +240,7 @@ function bindRoomControls(attach)
   end
 end
 
-function setcompRoomControls()
+function setcompRoomControls() -- set the room script and attach its event handlers
   bindRoomControls(false) -- release the previous room script
   compRoomControls = setComp(Controls['compRoomControls'], "Room Controls")
   bindRoomControls(true)
@@ -280,16 +265,16 @@ Controls['silentInput'].EventHandler = function() applyRouterConfig(false) end
 -------------------[ Always Run ]-------------------
 
 function funcInit()
-  if not validateControls() then
+  if not validateControls() then -- validate the controls and set the status text
     if Controls['txtStatus'] then
       Controls['txtStatus'].String = "INIT FAILED"
       Controls['txtStatus'].Value = 2
     end
     return
   end
-  getComponentNames()
-  setcompAudioRouter()
-  setcompRoomControls()
+  getComponentNames() -- discover the router outputs and room scripts
+  setcompAudioRouter() -- set the router output and default/silent input choices
+  setcompRoomControls() -- set the room script
   debugMsg("Initialization complete")
 end
 

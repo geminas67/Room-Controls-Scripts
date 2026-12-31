@@ -15,7 +15,7 @@
 -------------------[ Configuration ]-------------------
 
 componentNames = {
-    roomControlsPrefix = "compRoomControls", -- fallback when Uci.Variables.compRoomControls is blank: prefix .. page name (no spaces)
+    roomControlsPrefix = "compRoomControls", -- fallback when Uci.Variables['compRoomControls'] is blank: prefix .. page name (no spaces)
     passcodePrefix     = "passcode",         -- prefix .. room name from page "uci <Room>"
 }
 
@@ -44,16 +44,15 @@ configACPR = { disableACPRShow = false }
 
 layersBase = {"X01-ProgramVolume", "Y01-Navbar", "Z01-Base"}
 layersToHide = {
-    "A01-Alarm","B01-IncomingCall","C05-Start","D01-ShutdownConfirm",
-    "E05-PowerProgress",
+    "A01-Alarm","B01-IncomingCall","C01-Start","C02-ShutdownConfirm","C03-PowerProgress",
     "H01-PasscodeEntry","H10-Utilities",
     "I01-CallActive","I02-Help","I02-HelpBtn","I03-HDMIDisc","I04-USBDisc",
     "J03-ACPRActive","J04-CamPresetSaved",
     "L05-Laptop","P05-PC","W05-Wireless",
-    "R01-Routing01","R02-Routing02","R03-Routing03","R04-Routing04","R05-Routing05","R10-Routing",
+    "R01-Routing","R02-Routing","R03-Routing","R04-Routing","R05-Routing","R10-Routing",
     "S05-StreamMusic","V05-Dialer",
 }
-routingLayers = {"R01-Routing01","R02-Routing02","R03-Routing03","R04-Routing04","R05-Routing05"}
+routingLayers = {"R01-Routing","R02-Routing","R03-Routing","R04-Routing","R05-Routing"}
 
 confHelpBody = "Auto Camera Preset Recall (ACPR) is enabled by default when a call is active, keeping the cameras positioned automatically.\n\nDisable it using the ACPR toggle to manually pan, tilt, zoom, or save new presets.\n\n\nUse the Directional Pad and the Zoom ( + ) and Zoom ( - ) buttons to adjust the camera image.\n\nPress a Preset button to have the camera move to a preset location (Recall).\n\nPress and Hold a Preset button to (Save) a new location to the selected preset button"
 -- Keyed by layerConfig keySource / keyHelp. Pages without a key show no help button.
@@ -119,9 +118,9 @@ powerProgressConfig = {
 layerConfig = {
     [kLayer.Alarm]        = { show = {"A01-Alarm"}, hideBase = true },
     [kLayer.IncomingCall] = { show = {"B01-IncomingCall"} },
-    [kLayer.Start]        = { show = {"C05-Start"}, hideBase = true },
-    [kLayer.Warming]      = { show = {"E05-PowerProgress"}, hideBase = true },
-    [kLayer.Cooling]      = { show = {"E05-PowerProgress"}, hideBase = true },
+    [kLayer.Start]        = { show = {"C01-Start"}, hideBase = true },
+    [kLayer.Warming]      = { show = {"C03-PowerProgress"}, hideBase = true },
+    [kLayer.Cooling]      = { show = {"C03-PowerProgress"}, hideBase = true },
     [kLayer.Utilities]    = { show = {"H10-Utilities"}, hide = {"X01-ProgramVolume"} },
     [kLayer.PC]           = { keySource = "PC" },
     [kLayer.Laptop]       = { keySource = "Laptop" },
@@ -222,7 +221,7 @@ function validateControls()
     for _, name in ipairs(required) do
         if not Controls[name] then table.insert(missing, name) end
     end
-    if not Controls.ledTouchActivity then debugPrint("Warning: Optional control missing: ledTouchActivity") end
+    if not Controls['ledTouchActivity'] then debugPrint("Warning: Optional control missing: ledTouchActivity") end
     if #missing == 0 then return true end
     print("ERROR: UCIController validation failed - Missing required controls:")
     for _, name in ipairs(missing) do print("  - "..name) end
@@ -316,9 +315,9 @@ function applyHelp(desired, keyHelp, isSource)
         return
     end
     want(desired, "I02-Help", true)
-    Controls.txtHelpTitle.String   = copy.title or ""
-    Controls.txtHelpHeading.String = copy.heading or ""
-    Controls.txtHelpBody.String    = copy.body or ""
+    Controls['txtHelpTitle'].String   = copy.title or ""
+    Controls['txtHelpHeading'].String = copy.heading or ""
+    Controls['txtHelpBody'].String    = copy.body or ""
     if isSource then
         want(desired, layerConf, false)
         want(desired, {"I03-HDMIDisc", "I04-USBDisc"}, false)
@@ -329,7 +328,7 @@ function applySourceOverlay(desired, keySource)
     local def = configSource[keySource]
     if not hdmiConnected(keySource) then
         want(desired, "I03-HDMIDisc", true)
-        Controls.txtHDMIDisc.String = discText.hdmi:format(sourceLabel[keySource] or keySource)
+        Controls['txtHDMIDisc'].String = discText.hdmi:format(sourceLabel[keySource] or keySource)
         return
     end
     local usb = usbConnected(keySource)
@@ -337,14 +336,14 @@ function applySourceOverlay(desired, keySource)
 
     if def.keyUSB and not usb then
         want(desired, "I04-USBDisc", true)
-        Controls.txtUSBDisc.String = discText.usb:format(sourceLabel[keySource] or keySource)
+        Controls['txtUSBDisc'].String = discText.usb:format(sourceLabel[keySource] or keySource)
     end
 
     if def.conf and (usb or not def.confNeedsUSB) then -- single conference gate
         want(desired, def.conf, true)
         -- ACPR active: on a call and not bypassed
-        if not configACPR.disableACPRShow and Controls.ledOffHook.Boolean
-            and not Controls.ledACPRBypassActive.Boolean then
+        if not configACPR.disableACPRShow and Controls['ledOffHook'].Boolean
+            and not Controls['ledACPRBypassActive'].Boolean then
             want(desired, "J03-ACPRActive", true)
         end
     end
@@ -363,9 +362,9 @@ function buildDesired()
         want(desired, cfg.hide, false)
     end
 
-    want(desired, "I01-CallActive", Controls.ledOffHook.Boolean)
-    want(desired, "J04-CamPresetSaved", Controls.ledPresetSaved.Boolean)
-    want(desired, "D01-ShutdownConfirm", state.shutdownConfirm)
+    want(desired, "I01-CallActive", Controls['ledOffHook'].Boolean)
+    want(desired, "J04-CamPresetSaved", Controls['ledPresetSaved'].Boolean)
+    want(desired, "C02-ShutdownConfirm", state.shutdownConfirm)
 
     if state.activeLayer == kLayer.Routing then
         want(desired, routingLayers[state.activeRouting], true)
@@ -435,8 +434,8 @@ end
 -------------------[ Power Progress ]-------------------
 
 function updateProgressBar(percent)
-    Controls.knbProgressBar.Value = percent
-    Controls.txtProgressBar.String = percent.."%"
+    Controls['knbProgressBar'].Value = percent
+    Controls['txtProgressBar'].String = percent.."%"
 end
 
 function onProgressTick()
@@ -458,7 +457,7 @@ function onPowerProgress(cfg, active, source)
     end
 
     state.powerProgress = cfg.mode
-    Controls.txtPowerProgress.String = cfg.text
+    Controls['txtPowerProgress'].String = cfg.text
     updateProgressBar(isWarming and 0 or 100)
     goToLayer(isWarming and kLayer.Warming or kLayer.Cooling, source)
 
@@ -500,7 +499,7 @@ function ensureSystemIsOn(targetLayer)
 end
 
 function initRoomControls()
-    local name = Uci.Variables.compRoomControls and Uci.Variables.compRoomControls.String
+    local name = Uci.Variables['compRoomControls'] and Uci.Variables['compRoomControls'].String
     if not name or name == "" then
         local page = pageUCI:match("uci%s+([^(]+)")
         name = page and (componentNames.roomControlsPrefix..page:gsub("%s+", ""))
@@ -594,32 +593,32 @@ for i, btn in ipairs(btnRouting) do
     btn.EventHandler = function() goToRouting(i) end
 end
 
-Controls.btnStartSystem.EventHandler = function() ensureSystemIsOn(layerDefault) end
+Controls['btnStartSystem'].EventHandler = function() ensureSystemIsOn(layerDefault) end
 
-Controls.btnNavShutdown.EventHandler = function()
+Controls['btnNavShutdown'].EventHandler = function()
     state.shutdownConfirm = true
     refreshLayers()
 end
 
-Controls.btnShutdownCancel.EventHandler = function()
+Controls['btnShutdownCancel'].EventHandler = function()
     state.shutdownConfirm = false
     refreshLayers()
 end
 
-Controls.btnShutdownConfirm.EventHandler = function()
+Controls['btnShutdownConfirm'].EventHandler = function()
     state.shutdownConfirm = false
     setSystemPower(false, "Shutdown Confirm button")
 end
 
-Controls.btnHelpOpen.EventHandler = function() setHelpOpen(true) end
-Controls.btnHelpClose.EventHandler = function() setHelpOpen(false) end
+Controls['btnHelpOpen'].EventHandler = function() setHelpOpen(true) end
+Controls['btnHelpClose'].EventHandler = function() setHelpOpen(false) end
 
 for _, def in pairs(configSource) do
     Controls[def.keyHDMI].EventHandler = function() refreshLayers() end
     if def.keyUSB then Controls[def.keyUSB].EventHandler = function() refreshLayers() end end
 end
 
-Controls.ledOffHook.EventHandler = function(ctl)
+Controls['ledOffHook'].EventHandler = function(ctl)
     if ctl.Boolean then ensureSystemIsOn(layerDefault) else refreshLayers() end
 end
 
@@ -627,8 +626,8 @@ for _, name in ipairs({"ledACPRBypassActive", "ledPresetSaved", "ledAlarm", "led
     Controls[name].EventHandler = function() refreshLayers() end
 end
 
-if Controls.ledTouchActivity then
-    Controls.ledTouchActivity.EventHandler = function() resetTouchInactivityTimer() end
+if Controls['ledTouchActivity'] then
+    Controls['ledTouchActivity'].EventHandler = function() resetTouchInactivityTimer() end
 end
 
 timerProgress.EventHandler = onProgressTick
